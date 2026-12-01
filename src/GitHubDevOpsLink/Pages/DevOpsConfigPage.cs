@@ -83,7 +83,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "TextBlock",
-                             "text": "1. Go to Azure DevOps ? User Settings ? Personal access tokens",
+                             "text": "1. Go to Azure DevOps > User Settings > Personal access tokens",
                              "wrap": true
                            },
                            {
@@ -237,7 +237,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
             {
                 PrimaryCommand = new AnonymousCommand(() =>
                 {
-                    var successToast = new ToastStatusMessage("Azure DevOps configuration saved successfully! ?");
+                    var successToast = new ToastStatusMessage("Azure DevOps configuration saved successfully!");
                     successToast.Show();
                 })
                 {

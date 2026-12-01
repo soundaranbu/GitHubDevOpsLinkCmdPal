@@ -108,24 +108,8 @@ internal sealed partial class GitHubRepoPullRequestsPage : ListPage
 
             bool syncing = PullRequestSync.IsRunning;
 
-            // Filter by repository
-            if (PullRequestDetailsLoader.HasPending(allPullRequests, userName, _githubService.Configuration?.ReviewTopics))
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        if (await PullRequestDetailsLoader.LoadAsync(_githubService, _githubCacheService, userName))
-                        {
-                            RaiseItemsChanged();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "Failed to load pull request details");
-                    }
-                });
-            }
+            PullRequestRefresh.LoadDetailsInBackground(allPullRequests, _githubService, _githubCacheService, userName, () => RaiseItemsChanged(), _logger);
+
             var pullRequests = allPullRequests
                                .Where(pr => pr.RepositoryFullName.Equals(_repository.FullName, StringComparison.OrdinalIgnoreCase))
                                .ToList();
@@ -175,23 +159,9 @@ internal sealed partial class GitHubRepoPullRequestsPage : ListPage
                 _logger.LogDebug("Building list items for {PRCount} pull requests", pullRequests.Count);
                 foreach (var pr in pullRequests)
                 {
-                    string draftStatus = pr.IsDraft ? "[DRAFT] " : "";
-                    string updatedAgo = GetTimeAgo(pr.UpdatedAt);
-                    var display = PullRequestDisplay.Build(pr, updatedAgo);
-
                     _logger.LogTrace("Adding pull request: {PRTitle} (#{PRNumber})", pr.Title, pr.Number);
 
-                    string title = $"{draftStatus}#{pr.Number}: {pr.Title}";
-                    string subtitle = display.Subtitle;
-
-                    items.Add(_itemList.GetOrCreate(
-                        $"pr|{pr.HtmlUrl}|{title}|{display.Key}",
-                        () => new ListItem(new OpenUrlCommand(pr.HtmlUrl))
-                        {
-                            Title = title,
-                            Subtitle = subtitle,
-                            Tags = display.Tags
-                        }));
+                    items.Add(PullRequestDisplay.CreateItem(_itemList, pr, ":"));
                 }
             }
 
@@ -210,25 +180,5 @@ internal sealed partial class GitHubRepoPullRequestsPage : ListPage
                 }
             ];
         }
-    }
-
-    private static string GetTimeAgo(DateTime dateTime)
-    {
-        var timeSpan = DateTime.UtcNow - dateTime;
-
-        if (timeSpan.TotalMinutes < 1)
-            return "just now";
-        if (timeSpan.TotalMinutes < 60)
-            return $"{(int)timeSpan.TotalMinutes}m ago";
-        if (timeSpan.TotalHours < 24)
-            return $"{(int)timeSpan.TotalHours}h ago";
-        if (timeSpan.TotalDays < 7)
-            return $"{(int)timeSpan.TotalDays}d ago";
-        if (timeSpan.TotalDays < 30)
-            return $"{(int)(timeSpan.TotalDays / 7)}w ago";
-        if (timeSpan.TotalDays < 365)
-            return $"{(int)(timeSpan.TotalDays / 30)}mo ago";
-        
-        return $"{(int)(timeSpan.TotalDays / 365)}y ago";
     }
 }

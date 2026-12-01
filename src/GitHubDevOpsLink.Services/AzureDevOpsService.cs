@@ -13,10 +13,24 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
     private readonly ILogger<AzureDevOpsService> _logger;
     private VssConnection? _connection;
     private AzureDevOpsConfiguration? _config;
+    private readonly ConfigFileStore<AzureDevOpsConfiguration> _configStore;
 
     public AzureDevOpsService(ILogger<AzureDevOpsService> logger)
     {
         _logger = logger;
+        _configStore = new ConfigFileStore<AzureDevOpsConfiguration>(
+            "Azure DevOps",
+            AppDataPathManager.GetAzureDevOpsConfigPath,
+            AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration,
+            c => c.Token,
+            (c, token) => new AzureDevOpsConfiguration
+            {
+                Organization = c.Organization,
+                Project = c.Project,
+                Token = token,
+                Paths = c.Paths
+            },
+            logger);
         _config = LoadConfiguration();
         _connection = InitializeConnection();
         _logger.LogDebug("AzureDevOpsService initialized");
@@ -24,66 +38,7 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
     public AzureDevOpsConfiguration? Configuration => _config;
 
-    private AzureDevOpsConfiguration? LoadConfiguration()
-    {
-        try
-        {
-            string configPath = AppDataPathManager.GetAzureDevOpsConfigPath();
-            _logger.LogInformation("Loading Azure DevOps configuration from: {ConfigPath}", configPath);
-
-            if (File.Exists(configPath))
-            {
-                string json = File.ReadAllText(configPath);
-                var config = JsonSerializer.Deserialize(json, AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration);
-
-                if (config != null)
-                {
-                    // A token saved before encryption was added is encrypted in the file now
-                    bool migrate = !string.IsNullOrEmpty(config.Token) && !TokenProtector.IsProtected(config.Token);
-                    config.Token = TokenProtector.Unprotect(config.Token);
-                    if (migrate)
-                    {
-                        WriteConfigFile(config);
-                    }
-                    else if (config.Token == null)
-                    {
-                        _logger.LogWarning("The stored Azure DevOps token could not be decrypted; enter it again in the Azure DevOps configuration");
-                    }
-
-                    _logger.LogInformation("Azure DevOps configuration loaded - Organization: {Organization}, Project: {Project}, Paths: {PathCount}",
-                        config.Organization, config.Project, config.Paths?.Length ?? 0);
-                    return config;
-                }
-
-                _logger.LogWarning("Azure DevOps configuration file exists but deserialization returned null");
-            }
-            else
-            {
-                _logger.LogWarning("Azure DevOps configuration file not found at: {ConfigPath}", configPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load Azure DevOps configuration");
-        }
-
-        return null;
-    }
-
-    // The token is encrypted in the file; the configuration object itself keeps it readable
-    private static void WriteConfigFile(AzureDevOpsConfiguration config)
-    {
-        var stored = new AzureDevOpsConfiguration
-        {
-            Organization = config.Organization,
-            Project = config.Project,
-            Token = TokenProtector.Protect(config.Token),
-            Paths = config.Paths
-        };
-
-        string json = JsonSerializer.Serialize(stored, AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration);
-        File.WriteAllText(AppDataPathManager.GetAzureDevOpsConfigPath(), json);
-    }
+    private AzureDevOpsConfiguration? LoadConfiguration() => _configStore.Load();
 
     public void SaveConfig(
         string organization,
@@ -109,7 +64,7 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
         try
         {
-            WriteConfigFile(new AzureDevOpsConfiguration
+            _configStore.Save(new AzureDevOpsConfiguration
             {
                 Organization = organization,
                 Project = project,

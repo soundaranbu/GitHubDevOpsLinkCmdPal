@@ -10,11 +10,6 @@
 		<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
 		<PackageReference Include="Microsoft.TeamFoundationServer.Client" />
 		<PackageReference Include="Octokit" />
-		<PackageReference Include="Serilog" />
-		<PackageReference Include="Serilog.Extensions.Logging" />
-		<PackageReference Include="Serilog.Sinks.Console" />
-		<PackageReference Include="Serilog.Sinks.Debug" />
-		<PackageReference Include="Serilog.Sinks.File" />
 		<!-- Direct references override older transitive versions pulled in by the Azure DevOps client (avoids NU1605 downgrade errors) -->
 		<PackageReference Include="System.Configuration.ConfigurationManager" />
 		<PackageReference Include="System.Drawing.Common" />

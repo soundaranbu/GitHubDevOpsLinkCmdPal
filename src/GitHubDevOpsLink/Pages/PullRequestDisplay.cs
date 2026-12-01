@@ -97,6 +97,55 @@ internal static class PullRequestDisplay
         }
     }
 
+    // The list item for a pull request. The number is followed by numberSeparator (":" or nothing) in the title.
+    public static ListItem CreateItem(StableItemList list, GitHubPullRequestEntity pr, string numberSeparator)
+    {
+        var display = Build(pr, TimeAgo(pr.UpdatedAt));
+        string title = $"{(pr.IsDraft ? "[DRAFT] " : string.Empty)}#{pr.Number}{numberSeparator} {pr.Title}";
+        string subtitle = display.Subtitle;
+
+        return list.GetOrCreate(
+            $"pr|{pr.HtmlUrl}|{title}|{display.Key}",
+            () => new ListItem(new OpenUrlCommand(pr.HtmlUrl))
+            {
+                Title = title,
+                Subtitle = subtitle,
+                Tags = display.Tags
+            });
+    }
+
+    private static string TimeAgo(DateTime dateTime)
+    {
+        var timeSpan = DateTime.UtcNow - dateTime;
+
+        if (timeSpan.TotalMinutes < 1)
+        {
+            return "just now";
+        }
+
+        if (timeSpan.TotalMinutes < 60)
+        {
+            return $"{(int)timeSpan.TotalMinutes}m ago";
+        }
+
+        if (timeSpan.TotalHours < 24)
+        {
+            return $"{(int)timeSpan.TotalHours}h ago";
+        }
+
+        if (timeSpan.TotalDays < 7)
+        {
+            return $"{(int)timeSpan.TotalDays}d ago";
+        }
+
+        if (timeSpan.TotalDays < 30)
+        {
+            return $"{(int)(timeSpan.TotalDays / 7)}w ago";
+        }
+
+        return timeSpan.TotalDays < 365 ? $"{(int)(timeSpan.TotalDays / 30)}mo ago" : $"{(int)(timeSpan.TotalDays / 365)}y ago";
+    }
+
     private static Tag CreateTag(string text, OptionalColor background, string toolTip) =>
         new(text) { Foreground = White, Background = background, ToolTip = toolTip };
 

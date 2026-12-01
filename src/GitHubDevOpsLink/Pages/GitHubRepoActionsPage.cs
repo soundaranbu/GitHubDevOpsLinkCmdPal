@@ -12,11 +12,13 @@ namespace GitHubDevOpsLink.Pages;
 internal sealed partial class GitHubRepoActionsPage : ListPage
 {
     private readonly GitHubRepositoryEntity _repository;
+    private readonly IRepositoryLauncher _launcher;
     private readonly ILocalRepositoryService _localRepositoryService;
 
     public GitHubRepoActionsPage(GitHubRepositoryEntity repository)
     {
         _repository = repository;
+        _launcher = ServiceContainer.GetService<IRepositoryLauncher>();
         _localRepositoryService = ServiceContainer.GetService<ILocalRepositoryService>();
         Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
         Title = repository.Name;
@@ -98,29 +100,29 @@ internal sealed partial class GitHubRepoActionsPage : ListPage
             items.Add(CreateLocalItem(
                 "Open in VS Code",
                 $"Open locally at: {localPath}",
-                () => _localRepositoryService.OpenInVSCodeAsync(localPath),
+                () => _launcher.OpenInVSCodeAsync(localPath),
                 "Failed to open in VS Code. Please ensure VS Code is installed and 'code' command is in PATH."));
 
             // Only show "Open in Visual Studio" if there's a solution file
-            if (_localRepositoryService.HasSolutionFile(localPath))
+            if (_launcher.HasSolutionFile(localPath))
             {
                 items.Add(CreateLocalItem(
                     "Open in Visual Studio",
                     $"Open locally at: {localPath}",
-                    () => _localRepositoryService.OpenInVisualStudioAsync(localPath),
+                    () => _launcher.OpenInVisualStudioAsync(localPath),
                     "Failed to open in Visual Studio."));
             }
 
             items.Add(CreateLocalItem(
                 "Open Folder in File Explorer",
                 $"Browse files at: {localPath}",
-                () => _localRepositoryService.OpenInFileExplorerAsync(localPath),
+                () => _launcher.OpenInFileExplorerAsync(localPath),
                 "Failed to open in File Explorer."));
 
             items.Add(CreateLocalItem(
                 "Open Folder in Terminal",
                 $"Open command prompt at: {localPath}",
-                () => _localRepositoryService.OpenInTerminalAsync(localPath),
+                () => _launcher.OpenInTerminalAsync(localPath),
                 "Failed to open in Terminal."));
         }
         else

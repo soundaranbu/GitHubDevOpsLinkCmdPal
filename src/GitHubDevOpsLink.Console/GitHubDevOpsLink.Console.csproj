@@ -8,6 +8,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Serilog" />
+		<PackageReference Include="Serilog.Extensions.Logging" />
+		<PackageReference Include="Serilog.Sinks.Console" />
+		<PackageReference Include="Serilog.Sinks.File" />
 		<ProjectReference Include="..\GitHubDevOpsLink.Services\GitHubDevOpsLink.Services.csproj" />
 	</ItemGroup>
 </Project>

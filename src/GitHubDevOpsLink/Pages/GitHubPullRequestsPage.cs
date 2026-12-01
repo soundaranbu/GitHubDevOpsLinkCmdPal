@@ -145,7 +145,7 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
             bool syncing = PullRequestSync.IsRunning;
 
             string[]? reviewTopics = _githubService.Configuration?.ReviewTopics;
-            LoadDetailsInBackground(pullRequests, userName);
+            PullRequestRefresh.LoadDetailsInBackground(pullRequests, _githubService, _githubCacheService, userName, () => RaiseItemsChanged(), _logger);
             pullRequests = pullRequests.Where(pr => _scope.Matches(pr, userName, reviewTopics)).ToList();
 
             string cacheInfo = PullRequestRefresh.DescribeCache(lastFetchTime, syncing);
@@ -225,24 +225,10 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
                 items.Add(_itemList.GetOrCreate($"section|{section}", () => new Separator(section)));
                 foreach (var pr in repoGroup)
                 {
-                    string draftStatus = pr.IsDraft ? "[DRAFT] " : "";
-                    string updatedAgo = GetTimeAgo(pr.UpdatedAt);
-                    var display = PullRequestDisplay.Build(pr, updatedAgo);
-
                     _logger.LogTrace("Adding pull request: {PRTitle} ({RepoFullName}, Updated: {UpdatedAt})",
                         pr.Title, pr.RepositoryFullName, pr.UpdatedAt);
 
-                    string title = $"{draftStatus}#{pr.Number} {pr.Title}";
-                    string subtitle = display.Subtitle;
-
-                    items.Add(_itemList.GetOrCreate(
-                        $"pr|{pr.HtmlUrl}|{title}|{display.Key}",
-                        () => new ListItem(new OpenUrlCommand(pr.HtmlUrl))
-                        {
-                            Title = title,
-                            Subtitle = subtitle,
-                            Tags = display.Tags
-                        }));
+                    items.Add(PullRequestDisplay.CreateItem(_itemList, pr, string.Empty));
                 }
             }
 
@@ -259,31 +245,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
             });
             return items.ToArray();
         }
-    }
-
-    // Reviews, checks and mergeable state need several API calls per pull request, so they are loaded after the list is shown
-    // and only for the pull requests the user created, is assigned to or has to review.
-    private void LoadDetailsInBackground(List<GitHubPullRequestEntity> pullRequests, string userName)
-    {
-        if (!PullRequestDetailsLoader.HasPending(pullRequests, userName, _githubService.Configuration?.ReviewTopics))
-        {
-            return;
-        }
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                if (await PullRequestDetailsLoader.LoadAsync(_githubService, _githubCacheService, userName))
-                {
-                    RaiseItemsChanged();
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to load pull request details");
-            }
-        });
     }
 
     // The dropdown only lists topics of cached pull requests, so it is replaced when the set of topics changes
@@ -338,25 +299,5 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
             items.AddRange(topics.Select(kv => new Filter { Id = kv.Key, Name = $"{kv.Key} ({kv.Value})" }));
             return items.ToArray();
         }
-    }
-
-    private static string GetTimeAgo(DateTime dateTime)
-    {
-        var timeSpan = DateTime.UtcNow - dateTime;
-
-        if (timeSpan.TotalMinutes < 1)
-            return "just now";
-        if (timeSpan.TotalMinutes < 60)
-            return $"{(int)timeSpan.TotalMinutes}m ago";
-        if (timeSpan.TotalHours < 24)
-            return $"{(int)timeSpan.TotalHours}h ago";
-        if (timeSpan.TotalDays < 7)
-            return $"{(int)timeSpan.TotalDays}d ago";
-        if (timeSpan.TotalDays < 30)
-            return $"{(int)(timeSpan.TotalDays / 7)}w ago";
-        if (timeSpan.TotalDays < 365)
-            return $"{(int)(timeSpan.TotalDays / 30)}mo ago";
-        
-        return $"{(int)(timeSpan.TotalDays / 365)}y ago";
     }
 }

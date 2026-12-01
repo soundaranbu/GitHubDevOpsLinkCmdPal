@@ -16,6 +16,7 @@ services.AddSingleton<IAzureDevOpsCacheService, AzureDevOpsCacheService>();
 services.AddSingleton<IGitHubService, GitHubService>();
 services.AddSingleton<IGitHubCacheService, GitHubCacheService>();
 services.AddSingleton<ILocalRepositoryService, LocalRepositoryService>();
+services.AddSingleton<IRepositoryLauncher, RepositoryLauncher>();
 
 var serviceProvider = services.BuildServiceProvider();
 

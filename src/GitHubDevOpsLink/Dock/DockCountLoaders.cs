@@ -64,7 +64,7 @@ internal static class DockCountLoaders
                 if (cached.Count == 0)
                 {
                     var logger = ServiceContainer.GetService<ILoggerFactory>().CreateLogger(nameof(DockCountLoaders));
-                    await gitHub.FetchAndCachePullRequestsAsync(cache, user, logger);
+                    await PullRequestSync.Start(gitHub, cache, user, refresh: false, logger);
                     cached = await cache.GetCachedPullRequestsAsync(user);
                 }
             }

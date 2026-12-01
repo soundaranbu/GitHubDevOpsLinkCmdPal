@@ -52,6 +52,7 @@ public static class ServiceContainer
         services.AddSingleton<IGitHubService, GitHubService>();
         services.AddSingleton<IGitHubCacheService, GitHubCacheService>();
         services.AddSingleton<ILocalRepositoryService, LocalRepositoryService>();
+        services.AddSingleton<IRepositoryLauncher, RepositoryLauncher>();
 
         return services.BuildServiceProvider();
     }
