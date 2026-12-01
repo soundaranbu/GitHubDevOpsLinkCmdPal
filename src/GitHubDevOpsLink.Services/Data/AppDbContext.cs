@@ -59,7 +59,7 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<AzureDevOpsPipelineEntity>(entity =>
         {
-            entity.HasKey(e => e.Id);
+            entity.HasKey(e => new { e.Organization, e.Project, e.Id });
             entity.Property(e => e.Name).IsRequired();
             entity.Property(e => e.Organization).IsRequired();
             entity.Property(e => e.Project).IsRequired();

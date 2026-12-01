@@ -69,12 +69,12 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
 
             var config = _azureDevOpsService.Configuration;
             string organization = config?.Organization ?? string.Empty;
-            string project = config?.Project ?? string.Empty;
+            var projects = config?.ProjectNames ?? [];
             
-            _logger.LogInformation("Azure DevOps configured - Organization: {Organization}, Project: {Project}", organization, project);
+            _logger.LogInformation("Azure DevOps configured - Organization: {Organization}, Projects: {Projects}", organization, string.Join(", ", projects));
 
             _logger.LogDebug("Checking database for cached pipelines");
-            var lastFetchTime = _azureDevOpsCacheService.GetLastFetchTimeAsync(organization, project)
+            var lastFetchTime = _azureDevOpsCacheService.GetLastFetchTimeAsync(organization, projects)
                                                         .GetAwaiter()
                                                         .GetResult();
 
@@ -90,7 +90,7 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
             // The cache is shown right away. When nothing was ever fetched the pipelines load in the background.
             _logger.LogDebug("Attempting to retrieve cached pipelines for repository: {RepoUrl}", _repository.HtmlUrl);
             var cachedPipelines = _azureDevOpsCacheService
-                                  .GetCachedPipelinesByRepositoryAsync(_repository.HtmlUrl)
+                                  .GetCachedPipelinesByRepositoryAsync(organization, projects, _repository.HtmlUrl)
                                   .GetAwaiter()
                                   .GetResult();
 
@@ -99,7 +99,7 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
             if (cachedPipelines.Count == 0 && !lastFetchTime.HasValue && !PipelineSync.HasCompleted)
             {
                 _logger.LogInformation("No cache found - loading pipelines from Azure DevOps API in the background");
-                _ = PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger);
+                _ = PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, projects, _logger);
             }
 
             bool syncing = PipelineSync.IsRunning;
@@ -116,7 +116,7 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
                 cacheInfo,
                 "pipelines",
                 () => PipelineSync.IsRunning,
-                () => PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger),
+                () => PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, projects, _logger),
                 _logger));
 
             string headerSubtitle = $"Found {pipelines.Count} associated pipeline(s) (stored in SQLite database)";
@@ -160,7 +160,7 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
 
                     items.Add(_itemList.GetOrCreate(
                         $"pipeline|{pipeline.Id}|{pipeline.Name}|{subtitle}|{pipeline.RepositoryUrl}|{pipeline.LastBuildId}",
-                        () => new ListItem(new DevOpsPipelineActionsPage(pipeline, organization, project))
+                        () => new ListItem(new DevOpsPipelineActionsPage(pipeline, organization))
                         {
                             Title = pipeline.Name,
                             Subtitle = subtitle

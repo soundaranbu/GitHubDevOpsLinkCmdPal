@@ -20,9 +20,9 @@ public static class CacheMaintenance
         PullRequestSync.Notify();
     }
 
-    public static async Task ClearPipelinesAsync(IAzureDevOpsCacheService cache, string organization, string project)
+    public static async Task ClearPipelinesAsync(IAzureDevOpsCacheService cache, string organization, IReadOnlyCollection<string> projects)
     {
-        await cache.ClearCacheAsync(organization, project);
+        await cache.ClearCacheAsync(organization, projects);
         PipelineSync.ResetCompleted();
         PipelineSync.Notify();
     }

@@ -22,7 +22,7 @@ A PowerToys Command Palette extension that provides quick access to your GitHub 
 
 ### Azure DevOps Integration
 
-- **Pipeline Browser**: View the pipelines of your Azure DevOps project, grouped by repository and searchable, optionally limited to certain paths
+- **Pipeline Browser**: View the pipelines of one or more Azure DevOps projects, grouped by repository and searchable, optionally limited to certain paths
 - **Pipeline Actions**:
   - Open the pipeline definition in Azure DevOps
   - Open the source repository
@@ -139,7 +139,7 @@ For development and testing:
 3. Select **Configure Azure DevOps**
 4. Provide the following:
    - **Organization**: Your Azure DevOps organization name (e.g., from `https://dev.azure.com/YOUR_ORG`)
-   - **Project**: Your project name
+   - **Projects**: One or more project names, comma-separated (e.g. `ProjectA,ProjectB`). Pipelines of all listed projects are shown together
    - **Personal Access Token (PAT)**: Generate one at `https://dev.azure.com/YOUR_ORG/_usersSettings/tokens`
      - Required scopes: `Build (Read)`, `Project and Team (Read)`
    - **Paths** (optional): Only show pipelines under these folders (comma-separated)

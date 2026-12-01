@@ -9,16 +9,13 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
 {
     private readonly PipelineViewModel _pipeline;
     private readonly string _organization;
-    private readonly string _project;
 
     public DevOpsPipelineActionsPage(
         PipelineViewModel pipeline,
-        string organization,
-        string project)
+        string organization)
     {
         _pipeline = pipeline;
         _organization = organization;
-        _project = project;
 
         Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
         Title = pipeline.Name;
@@ -29,7 +26,7 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
     {
         var items = new List<IListItem>();
 
-        string pipelineUrl = $"https://dev.azure.com/{_organization}/{_project}/_build?definitionId={_pipeline.Id}";
+        string pipelineUrl = $"https://dev.azure.com/{Uri.EscapeDataString(_organization)}/{Uri.EscapeDataString(_pipeline.Project)}/_build?definitionId={_pipeline.Id}";
 
         items.Add(
             new ListItem(new OpenUrlCommand(pipelineUrl))
@@ -50,7 +47,7 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
 
         if (_pipeline.LastBuildId.HasValue)
         {
-            string lastRunUrl = $"https://dev.azure.com/{_organization}/{_project}/_build/results?buildId={_pipeline.LastBuildId.Value}";
+            string lastRunUrl = $"https://dev.azure.com/{Uri.EscapeDataString(_organization)}/{Uri.EscapeDataString(_pipeline.Project)}/_build/results?buildId={_pipeline.LastBuildId.Value}";
             items.Add(
                 new ListItem(new OpenUrlCommand(lastRunUrl))
                 {

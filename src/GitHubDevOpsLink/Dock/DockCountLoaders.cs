@@ -88,9 +88,9 @@ internal static class DockCountLoaders
         }
 
         string organization = azureDevOps.Configuration?.Organization ?? string.Empty;
-        string project = azureDevOps.Configuration?.Project ?? string.Empty;
+        var projects = azureDevOps.Configuration?.ProjectNames ?? [];
 
-        var cached = await cache.GetCachedPipelinesAsync(organization, project);
+        var cached = await cache.GetCachedPipelinesAsync(organization, projects);
         if (cached.Count > 0)
         {
             return cached.Count;
@@ -102,8 +102,8 @@ internal static class DockCountLoaders
         }
 
         var logger = ServiceContainer.GetService<ILoggerFactory>().CreateLogger(nameof(DockCountLoaders));
-        await PipelineSync.Start(azureDevOps, cache, organization, project, logger);
-        return (await cache.GetCachedPipelinesAsync(organization, project)).Count;
+        await PipelineSync.Start(azureDevOps, cache, organization, projects, logger);
+        return (await cache.GetCachedPipelinesAsync(organization, projects)).Count;
     }
 
     // The user name only changes with the token, so avoid an API round trip on every refresh.

@@ -4,11 +4,11 @@ namespace GitHubDevOpsLink.Services;
 
 public interface IAzureDevOpsCacheService
 {
-    Task SavePipelinesAsync(IEnumerable<PipelineViewModel> pipelines, string organization, string project);
-    Task RemovePipelinesNotFetchedSinceAsync(string organization, string project, DateTime since);
-    Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesAsync(string organization, string project);
-    Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesByRepositoryAsync(string repositoryUrl);
-    Task<DateTime?> GetLastFetchTimeAsync(string organization, string project);
-    Task ClearCacheAsync(string organization, string project);
+    Task SavePipelinesAsync(IEnumerable<PipelineViewModel> pipelines, string organization);
+    Task RemovePipelinesNotFetchedSinceAsync(string organization, IReadOnlyCollection<string> projects, DateTime since);
+    Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesAsync(string organization, IReadOnlyCollection<string> projects);
+    Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesByRepositoryAsync(string organization, IReadOnlyCollection<string> projects, string repositoryUrl);
+    Task<DateTime?> GetLastFetchTimeAsync(string organization, IReadOnlyCollection<string> projects);
+    Task ClearCacheAsync(string organization, IReadOnlyCollection<string> projects);
     PipelineViewModel ConvertToViewModel(AzureDevOpsPipelineEntity entity);
 }

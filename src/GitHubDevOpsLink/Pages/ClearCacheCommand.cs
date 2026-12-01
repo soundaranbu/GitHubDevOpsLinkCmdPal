@@ -123,7 +123,7 @@ internal sealed partial class ClearCacheCommand : InvokableCommand
                 await CacheMaintenance.ClearPipelinesAsync(
                     ServiceContainer.GetService<IAzureDevOpsCacheService>(),
                     config?.Organization ?? string.Empty,
-                    config?.Project ?? string.Empty);
+                    config?.ProjectNames ?? []);
                 break;
             }
 

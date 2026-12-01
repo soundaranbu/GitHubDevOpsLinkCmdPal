@@ -69,7 +69,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "TextBlock",
-                             "text": "To access your Azure DevOps pipelines, you need to provide your organization name, project name, and a Personal Access Token (PAT).",
+                             "text": "To access your Azure DevOps pipelines, you need to provide your organization name, one or more project names, and a Personal Access Token (PAT).",
                              "wrap": true,
                              "spacing": "medium"
                            },
@@ -113,12 +113,12 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "Input.Text",
-                             "label": "Project Name",
+                             "label": "Project Name(s) (comma-separated)",
                              "style": "text",
                              "id": "Project",
                              "isRequired": true,
-                             "errorMessage": "Project name is required",
-                             "placeholder": "your-project",
+                             "errorMessage": "At least one project name is required",
+                             "placeholder": "project1,project2",
                              "spacing": "medium",
                              "value": "{{projectValue}}"
                            },
@@ -201,10 +201,10 @@ internal sealed partial class DevOpsConfigForm : FormContent
                 return CommandResult.KeepOpen();
             }
 
-            if (string.IsNullOrWhiteSpace(project))
+            if (string.IsNullOrWhiteSpace(project) || AzureDevOpsConfiguration.ParseProjects(project).Length == 0)
             {
-                _logger.LogWarning("Validation failed: Project name is empty");
-                var errorToast = new ToastStatusMessage("Project name cannot be empty");
+                _logger.LogWarning("Validation failed: No project name given");
+                var errorToast = new ToastStatusMessage("At least one project name is required");
                 errorToast.Show();
                 return CommandResult.KeepOpen();
             }

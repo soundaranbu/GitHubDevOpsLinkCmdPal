@@ -24,10 +24,10 @@ public static class PipelineSync
     public static void Subscribe<T>(T owner, Action<T> handler) where T : class => Runner.Subscribe(owner, handler);
 
     // Cached pipelines stay visible until the sync has completely finished. Returns the number of pipelines fetched.
-    public static Task<int> Start(IAzureDevOpsService azureDevOps, IAzureDevOpsCacheService cache, string organization, string project, ILogger logger) =>
-        Runner.Start("Finding pipelines...", () => RunAsync(azureDevOps, cache, organization, project, logger), logger);
+    public static Task<int> Start(IAzureDevOpsService azureDevOps, IAzureDevOpsCacheService cache, string organization, IReadOnlyCollection<string> projects, ILogger logger) =>
+        Runner.Start("Finding pipelines...", () => RunAsync(azureDevOps, cache, organization, projects, logger), logger);
 
-    private static async Task<int> RunAsync(IAzureDevOpsService azureDevOps, IAzureDevOpsCacheService cache, string organization, string project, ILogger logger)
+    private static async Task<int> RunAsync(IAzureDevOpsService azureDevOps, IAzureDevOpsCacheService cache, string organization, IReadOnlyCollection<string> projects, ILogger logger)
     {
         int fetched = 0;
         var pending = new List<PipelineViewModel>();
@@ -40,7 +40,7 @@ public static class PipelineSync
                 return;
             }
 
-            await cache.SavePipelinesAsync(pending, organization, project);
+            await cache.SavePipelinesAsync(pending, organization);
             pending.Clear();
             Runner.Notify();
         }
@@ -62,7 +62,7 @@ public static class PipelineSync
         // An empty result can't be told apart from a failed request, so nothing is removed then
         if (complete && fetched > 0)
         {
-            await cache.RemovePipelinesNotFetchedSinceAsync(organization, project, started);
+            await cache.RemovePipelinesNotFetchedSinceAsync(organization, projects, started);
         }
         else
         {

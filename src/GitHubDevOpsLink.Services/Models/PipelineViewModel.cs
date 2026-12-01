@@ -6,6 +6,8 @@ public sealed class PipelineViewModel
 
     public required string Subtitle { get; init; }
 
+    public required string Project { get; init; }
+
     public int Id { get; init; }
 
     public string? RepositoryUrl { get; init; }

@@ -50,7 +50,7 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
         var configureItem = _itemList.GetOrCreate($"configure|{System.IO.File.GetLastWriteTimeUtc(AppDataPathManager.GetAzureDevOpsConfigPath()).Ticks}", () => new ListItem(new DevOpsConfigPage())
         {
             Title = "Configure Azure DevOps",
-            Subtitle = "Update organization, project, or PAT"
+            Subtitle = "Update organization, projects, or PAT"
         });
 
         var items = new List<IListItem> { configureItem, _itemList.GetOrCreate("clearcache", () => ClearCacheCommand.CreateItem(CacheKind.Pipelines)) };
@@ -67,19 +67,20 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
                 items.Add(new ListItem(new NoOpCommand())
                 {
                     Title = "Azure DevOps Configuration Required",
-                    Subtitle = "You need to configure your organization, project, and PAT to access pipelines"
+                    Subtitle = "You need to configure your organization, projects, and PAT to access pipelines"
                 });
                 return items.ToArray();
             }
 
             var config = _azureDevOpsService.Configuration;
             string organization = config?.Organization ?? string.Empty;
-            string project = config?.Project ?? string.Empty;
+            var projects = config?.ProjectNames ?? [];
+            string projectLabel = string.Join(", ", projects);
             
-            _logger.LogInformation("Azure DevOps configured - Organization: {Organization}, Project: {Project}", organization, project);
+            _logger.LogInformation("Azure DevOps configured - Organization: {Organization}, Projects: {Projects}", organization, projectLabel);
 
             _logger.LogDebug("Checking database for cached pipelines");
-            var lastFetchTime = _azureDevOpsCacheService.GetLastFetchTimeAsync(organization, project)
+            var lastFetchTime = _azureDevOpsCacheService.GetLastFetchTimeAsync(organization, projects)
                                                       .GetAwaiter()
                                                       .GetResult();
 
@@ -94,7 +95,7 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
 
             // The cache is shown right away. When it is empty the pipelines load in the background and appear as they arrive.
             _logger.LogDebug("Attempting to retrieve cached pipelines");
-            var cachedPipelines = _azureDevOpsCacheService.GetCachedPipelinesAsync(organization, project)
+            var cachedPipelines = _azureDevOpsCacheService.GetCachedPipelinesAsync(organization, projects)
                                                          .GetAwaiter()
                                                          .GetResult();
 
@@ -103,7 +104,7 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
             if (cachedPipelines.Count == 0 && !PipelineSync.HasCompleted)
             {
                 _logger.LogInformation("No cache found - loading pipelines from Azure DevOps API in the background");
-                _ = PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger);
+                _ = PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, projects, _logger);
             }
 
             bool syncing = PipelineSync.IsRunning;
@@ -118,7 +119,7 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
                 cacheInfo,
                 "pipelines",
                 () => PipelineSync.IsRunning,
-                () => PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger),
+                () => PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, projects, _logger),
                 _logger);
 
             if (pipelineViewModels.Count == 0)
@@ -127,11 +128,11 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
 
                 if (!syncing)
                 {
-                    _logger.LogWarning("No pipelines found for organization: {Organization}, project: {Project}", organization, project);
+                    _logger.LogWarning("No pipelines found for organization: {Organization}, projects: {Projects}", organization, projectLabel);
                     items.Add(new ListItem(new NoOpCommand())
                     {
-                        Title = $"No Pipelines Found in {organization}/{project}",
-                        Subtitle = "No build pipelines found in the configured project"
+                        Title = $"No Pipelines Found in {organization}/{projectLabel}",
+                        Subtitle = "No build pipelines found in the configured project(s)"
                     });
                 }
 
@@ -142,10 +143,10 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
 
             string headerSubtitle = $"Found {pipelineViewModels.Count} pipeline(s) (stored in SQLite database)";
             items.Add(_itemList.GetOrCreate(
-                $"header|{organization}|{project}|{headerSubtitle}",
+                $"header|{organization}|{projectLabel}|{headerSubtitle}",
                 () => new ListItem(new NoOpCommand())
                 {
-                    Title = $"Organization: {organization} | Project: {project}",
+                    Title = $"Organization: {organization} | {(projects.Length > 1 ? "Projects" : "Project")}: {projectLabel}",
                     Subtitle = headerSubtitle
                 }));
 
@@ -188,6 +189,11 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
                     // The repository is shown by the section header, so only the path is added
                     string subtitle = pipelineViewModel.Subtitle;
 
+                    if (projects.Length > 1)
+                    {
+                        subtitle = $"{subtitle} | Project: {pipelineViewModel.Project}";
+                    }
+
                     if (!string.IsNullOrEmpty(pipelineViewModel.Path))
                     {
                         subtitle = $"{subtitle} | Path: {pipelineViewModel.Path}";
@@ -197,8 +203,8 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
                         pipelineViewModel.Name, pipelineViewModel.Id, pipelineViewModel.Path ?? "N/A");
 
                     items.Add(_itemList.GetOrCreate(
-                        $"pipeline|{pipelineViewModel.Id}|{organization}|{project}|{pipelineViewModel.Name}|{subtitle}|{pipelineViewModel.RepositoryUrl}|{pipelineViewModel.LastBuildId}",
-                        () => new ListItem(new DevOpsPipelineActionsPage(pipelineViewModel, organization, project))
+                        $"pipeline|{pipelineViewModel.Id}|{organization}|{pipelineViewModel.Project}|{pipelineViewModel.Name}|{subtitle}|{pipelineViewModel.RepositoryUrl}|{pipelineViewModel.LastBuildId}",
+                        () => new ListItem(new DevOpsPipelineActionsPage(pipelineViewModel, organization))
                         {
                             Title = pipelineViewModel.Name,
                             Subtitle = subtitle
