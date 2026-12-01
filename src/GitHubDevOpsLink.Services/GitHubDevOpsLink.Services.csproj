@@ -19,5 +19,6 @@
 		<PackageReference Include="System.Configuration.ConfigurationManager" />
 		<PackageReference Include="System.Drawing.Common" />
 		<PackageReference Include="System.Security.Cryptography.Xml" />
+		<PackageReference Include="System.Security.Cryptography.ProtectedData" />
 	</ItemGroup>
 </Project>

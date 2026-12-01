@@ -146,7 +146,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "TextBlock",
-                             "text": "Your configuration will be stored securely in your local application data folder.",
+                             "text": "Your configuration is stored in your local application data folder. The access token is encrypted so that only your Windows account can read it.",
                              "wrap": true,
                              "size": "small",
                              "color": "attention"
@@ -245,7 +245,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                     Result = CommandResult.GoHome()
                 },
                 Title = "Configuration Saved",
-                Description = "Your Azure DevOps configuration has been saved securely. You can now access your pipelines."
+                Description = "Your Azure DevOps configuration has been saved; the token is encrypted for your Windows account. You can now access your pipelines."
             };
 
             return CommandResult.Confirm(confirmArgs);

@@ -31,7 +31,23 @@ public sealed class GitHubService : IGitHubService
             if (File.Exists(configPath))
             {
                 string jsonString = File.ReadAllText(configPath);
-                return JsonSerializer.Deserialize(jsonString, GitHubJsonContext.Default.GitHubConfiguration);
+                var config = JsonSerializer.Deserialize(jsonString, GitHubJsonContext.Default.GitHubConfiguration);
+                if (config != null)
+                {
+                    // A token saved before encryption was added is encrypted in the file now
+                    bool migrate = !string.IsNullOrEmpty(config.Token) && !TokenProtector.IsProtected(config.Token);
+                    config.Token = TokenProtector.Unprotect(config.Token);
+                    if (migrate)
+                    {
+                        WriteConfigFile(config);
+                    }
+                    else if (config.Token == null)
+                    {
+                        _logger.LogWarning("The stored GitHub token could not be decrypted; enter it again in the GitHub configuration");
+                    }
+                }
+
+                return config;
             }
 
             _logger.LogWarning("GitHub configuration file not found at: {ConfigPath}", configPath);
@@ -56,9 +72,7 @@ public sealed class GitHubService : IGitHubService
             WorkFolderPath = workFolderPath
         };
 
-        string configPath = AppDataPathManager.GetGitHubConfigPath();
-        string jsonString = JsonSerializer.Serialize(config, GitHubJsonContext.Default.GitHubConfiguration);
-        File.WriteAllText(configPath, jsonString);
+        WriteConfigFile(config);
 
         _config = LoadConfiguration();
         _client = GetClient();
@@ -66,6 +80,23 @@ public sealed class GitHubService : IGitHubService
         // An empty cache may be loaded again with the new settings
         PullRequestSync.ResetCompleted();
         RepositorySync.ResetCompleted();
+    }
+
+    // The token is encrypted in the file; the configuration object itself keeps it readable
+    private static void WriteConfigFile(GitHubConfiguration config)
+    {
+        var stored = new GitHubConfiguration
+        {
+            Token = TokenProtector.Protect(config.Token),
+            Organization = config.Organization,
+            TeamNames = config.TeamNames,
+            Topics = config.Topics,
+            ReviewTopics = config.ReviewTopics,
+            WorkFolderPath = config.WorkFolderPath
+        };
+
+        string jsonString = JsonSerializer.Serialize(stored, GitHubJsonContext.Default.GitHubConfiguration);
+        File.WriteAllText(AppDataPathManager.GetGitHubConfigPath(), jsonString);
     }
 
     private GitHubClient GetClient()
@@ -319,8 +350,9 @@ public sealed class GitHubService : IGitHubService
             var user = await _client.User.Current();
             return user.Login;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "Could not determine the current GitHub user");
             return "Not authenticated";
         }
     }
@@ -424,6 +456,20 @@ public sealed class GitHubService : IGitHubService
 
     private static readonly HttpClient HttpApiClient = new() { Timeout = TimeSpan.FromSeconds(30) };
 
+    // The calls Octokit can't make go through one client; every request gets the same authentication and headers
+    private static HttpRequestMessage CreateApiRequest(HttpMethod method, string url, string? token)
+    {
+        var request = new HttpRequestMessage(method, url);
+        if (!string.IsNullOrEmpty(token))
+        {
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
+
+        request.Headers.UserAgent.ParseAdd("GitHubDevOpsLink");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        return request;
+    }
+
     // Whether a review thread is resolved is only exposed by the GraphQL API, not by REST
     private async Task<int?> GetUnresolvedThreadsAsync(string owner, string repository, int number)
     {
@@ -442,12 +488,8 @@ public sealed class GitHubService : IGitHubService
                 ["variables"] = new Dictionary<string, object> { ["owner"] = owner, ["name"] = repository, ["number"] = number }
             });
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.github.com/graphql")
-            {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
-            };
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-            request.Headers.UserAgent.ParseAdd("GitHubDevOpsLink");
+            using var request = CreateApiRequest(HttpMethod.Post, "https://api.github.com/graphql", token);
+            request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
 
             using var response = await HttpApiClient.SendAsync(request);
             response.EnsureSuccessStatusCode();
@@ -514,12 +556,10 @@ public sealed class GitHubService : IGitHubService
 
         for (int page = 1; page <= 10; page++)
         {
-            using var request = new HttpRequestMessage(
+            using var request = CreateApiRequest(
                 HttpMethod.Get,
-                $"https://api.github.com/repos/{owner}/{repository}/commits/{sha}/check-runs?per_page={pageSize}&page={page}");
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-            request.Headers.UserAgent.ParseAdd("GitHubDevOpsLink");
-            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+                $"https://api.github.com/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repository)}/commits/{Uri.EscapeDataString(sha)}/check-runs?per_page={pageSize}&page={page}",
+                token);
 
             using var response = await HttpApiClient.SendAsync(request);
             response.EnsureSuccessStatusCode();

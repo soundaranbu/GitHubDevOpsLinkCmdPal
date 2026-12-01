@@ -22,7 +22,7 @@ internal sealed partial class GitHubTokenConfigPage : ContentPage
 
         Work Folder Path is where your GitHub repositories are cloned locally. This enables opening repos in VS Code or Visual Studio.
 
-        Your configuration will be stored securely in your local application data folder.
+        Your configuration is stored in your local application data folder. The access token is encrypted so that only your Windows account can read it.
         """;
 
     private readonly GitHubTokenConfigForm _form = new();

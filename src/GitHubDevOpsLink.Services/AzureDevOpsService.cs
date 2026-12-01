@@ -38,6 +38,18 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
                 if (config != null)
                 {
+                    // A token saved before encryption was added is encrypted in the file now
+                    bool migrate = !string.IsNullOrEmpty(config.Token) && !TokenProtector.IsProtected(config.Token);
+                    config.Token = TokenProtector.Unprotect(config.Token);
+                    if (migrate)
+                    {
+                        WriteConfigFile(config);
+                    }
+                    else if (config.Token == null)
+                    {
+                        _logger.LogWarning("The stored Azure DevOps token could not be decrypted; enter it again in the Azure DevOps configuration");
+                    }
+
                     _logger.LogInformation("Azure DevOps configuration loaded - Organization: {Organization}, Project: {Project}, Paths: {PathCount}",
                         config.Organization, config.Project, config.Paths?.Length ?? 0);
                     return config;
@@ -56,6 +68,21 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
         }
 
         return null;
+    }
+
+    // The token is encrypted in the file; the configuration object itself keeps it readable
+    private static void WriteConfigFile(AzureDevOpsConfiguration config)
+    {
+        var stored = new AzureDevOpsConfiguration
+        {
+            Organization = config.Organization,
+            Project = config.Project,
+            Token = TokenProtector.Protect(config.Token),
+            Paths = config.Paths
+        };
+
+        string json = JsonSerializer.Serialize(stored, AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration);
+        File.WriteAllText(AppDataPathManager.GetAzureDevOpsConfigPath(), json);
     }
 
     public void SaveConfig(
@@ -82,21 +109,15 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
         try
         {
-            string configPath = AppDataPathManager.GetAzureDevOpsConfigPath();
-
-            var config = new AzureDevOpsConfiguration
+            WriteConfigFile(new AzureDevOpsConfiguration
             {
                 Organization = organization,
                 Project = project,
                 Token = token,
                 Paths = paths
-            };
+            });
 
-            string json = JsonSerializer.Serialize(config, AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration);
-
-            File.WriteAllText(configPath, json);
-
-            _logger.LogInformation("Azure DevOps configuration saved successfully to {ConfigPath}", configPath);
+            _logger.LogInformation("Azure DevOps configuration saved successfully to {ConfigPath}", AppDataPathManager.GetAzureDevOpsConfigPath());
 
             // Reload configuration and reinitialize connection
             _config = LoadConfiguration();
