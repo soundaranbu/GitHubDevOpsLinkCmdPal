@@ -6,5 +6,4 @@
 using System.Diagnostics.CodeAnalysis;
 
 [assembly: SuppressMessage("Performance", "CA1848:Use the LoggerMessage delegates", Justification = "Not needed for now")]
-[assembly: SuppressMessage("Performance", "CA1848:Use the LoggerMessage delegates", Justification = "Not needed for now")]
 [assembly: SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "Not needed for now")]

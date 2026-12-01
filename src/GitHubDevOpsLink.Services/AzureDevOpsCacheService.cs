@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using GitHubDevOpsLink.Services.Data;
 using GitHubDevOpsLink.Services.Models;
 
@@ -18,7 +17,6 @@ public sealed class AzureDevOpsCacheService(IDatabaseService databaseService) : 
 
     public async Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesAsync(string organization, string project)
     {
-        Debug.WriteLine("Getting cached pipelines");
         return await databaseService.GetAzureDevOpsPipelinesAsync(organization, project);
     }
 
