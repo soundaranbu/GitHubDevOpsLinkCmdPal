@@ -12,9 +12,6 @@ public static class AppDataPathManager
     private const string GitHubConfigFileName = "github-config.json";
     private const string AzureDevOpsConfigFileName = "azuredevops-config.json";
 
-    /// <summary>
-    /// Gets the root application data folder path.
-    /// </summary>
     public static string GetRootFolderPath()
     {
         string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -28,9 +25,6 @@ public static class AppDataPathManager
         return rootFolder;
     }
 
-    /// <summary>
-    /// Gets the logs folder path.
-    /// </summary>
     public static string GetLogsFolderPath()
     {
         string logsFolder = Path.Combine(GetRootFolderPath(), LogsFolderName);
@@ -43,25 +37,16 @@ public static class AppDataPathManager
         return logsFolder;
     }
 
-    /// <summary>
-    /// Gets the database file path.
-    /// </summary>
     public static string GetDatabasePath()
     {
         return Path.Combine(GetRootFolderPath(), DatabaseFileName);
     }
 
-    /// <summary>
-    /// Gets the GitHub configuration file path.
-   /// </summary>
     public static string GetGitHubConfigPath()
     {
         return Path.Combine(GetRootFolderPath(), GitHubConfigFileName);
     }
 
-    /// <summary>
-    /// Gets the Azure DevOps configuration file path.
-    /// </summary>
     public static string GetAzureDevOpsConfigPath()
     {
         return Path.Combine(GetRootFolderPath(), AzureDevOpsConfigFileName);

@@ -45,7 +45,6 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
     {
         _logger.LogInformation("DevOpsPipelinesPage.GetItems() - Starting to load Azure DevOps pipelines");
 
-        // Initialize items list with Configure Azure DevOps as default first item
         // The config page reads the saved settings when it is created, so a changed config file gets a new item
         // instead of changing the command of a shared one while other builds or the host use it
         var configureItem = _itemList.GetOrCreate($"configure|{System.IO.File.GetLastWriteTimeUtc(AppDataPathManager.GetAzureDevOpsConfigPath()).Ticks}", () => new ListItem(new DevOpsConfigPage())
@@ -59,7 +58,6 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
         
         try
         {
-            // Check if configured
             _logger.LogDebug("Checking Azure DevOps configuration");
             bool isConfigured = _azureDevOpsService.IsConfigured();
 
@@ -74,14 +72,12 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
                 return items.ToArray();
             }
 
-            // Get organization and project from configuration
             var config = _azureDevOpsService.Configuration;
             string organization = config?.Organization ?? string.Empty;
             string project = config?.Project ?? string.Empty;
             
             _logger.LogInformation("Azure DevOps configured - Organization: {Organization}, Project: {Project}", organization, project);
 
-            // Check database for cached pipelines
             _logger.LogDebug("Checking database for cached pipelines");
             var lastFetchTime = _azureDevOpsCacheService.GetLastFetchTimeAsync(organization, project)
                                                       .GetAwaiter()
@@ -144,7 +140,6 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
 
             items.Add(refreshItem);
 
-            // Add header with organization/project info
             string headerSubtitle = $"Found {pipelineViewModels.Count} pipeline(s) (stored in SQLite database)";
             items.Add(_itemList.GetOrCreate(
                 $"header|{organization}|{project}|{headerSubtitle}",
@@ -154,7 +149,6 @@ internal sealed partial class DevOpsPipelinesPage : DynamicListPage
                     Subtitle = headerSubtitle
                 }));
 
-            // Add pipelines from view models
             if (search.Length > 0)
             {
                 // While searching, only matching pipelines and their repo headers are shown

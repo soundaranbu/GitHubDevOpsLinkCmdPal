@@ -103,7 +103,6 @@ internal sealed partial class GitHubRepoActionsPage : ListPage
                 () => _launcher.OpenInVSCodeAsync(localPath),
                 "Failed to open in VS Code. Please ensure VS Code is installed and 'code' command is in PATH."));
 
-            // Only show "Open in Visual Studio" if there's a solution file
             if (_launcher.HasSolutionFile(localPath))
             {
                 items.Add(CreateLocalItem(
@@ -127,7 +126,6 @@ internal sealed partial class GitHubRepoActionsPage : ListPage
         }
         else
         {
-            // Add clone option if work folder is configured
             var githubService = ServiceContainer.GetService<IGitHubService>();
             string? workFolderPath = githubService.Configuration?.WorkFolderPath;
 

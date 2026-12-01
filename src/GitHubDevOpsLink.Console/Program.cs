@@ -4,10 +4,8 @@ using GitHubDevOpsLink.Services.Data;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 
-// Configure Serilog
 ConfigureSerilog();
 
-// Build service provider
 var services = new ServiceCollection();
 services.AddLogging(builder => builder.AddSerilog(dispose: true));
 services.AddSingleton<IDatabaseService, DatabaseService>();
@@ -22,10 +20,8 @@ var serviceProvider = services.BuildServiceProvider();
 
 var githubService = serviceProvider.GetRequiredService<IGitHubService>();
 
-
 await githubService.IsAuthenticatedAsync();
 await githubService.GetRepositoriesAsync();
-
 
 static void ConfigureSerilog()
 {

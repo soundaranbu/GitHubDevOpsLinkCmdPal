@@ -2,9 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace GitHubDevOpsLink.Services.Models;
 
-/// <summary>
-///     JSON source generation context for GitHubConfiguration to support Native AOT.
-/// </summary>
 [JsonSourceGenerationOptions(
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

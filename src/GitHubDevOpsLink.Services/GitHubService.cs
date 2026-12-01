@@ -179,7 +179,6 @@ public sealed class GitHubService : IGitHubService
             return Task.CompletedTask;
         });
 
-        // Order by full name
         return repositories.OrderBy(r => r.FullName).ToList();
     }
 
@@ -192,7 +191,6 @@ public sealed class GitHubService : IGitHubService
         {
             var batch = repositories.Where(r => seen.Add(r.Id));
 
-            // Filter by topics if specified
             if (_config?.Topics is { Length: > 0 })
             {
                 batch = batch.Where(r => r.Topics != null && r.Topics.Any(t => _config.Topics.Contains(t, StringComparer.OrdinalIgnoreCase)));
@@ -224,10 +222,8 @@ public sealed class GitHubService : IGitHubService
 
         try
         {
-            // Get all teams for the current user
             var myTeams = await _client.Organization.Team.GetAllForCurrent();
 
-            // Filter by team names if specified
             if (_config?.TeamNames is { Length: > 0 })
             {
                 myTeams = myTeams.Where(t => _config.TeamNames.Contains(t.Name, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -237,7 +233,6 @@ public sealed class GitHubService : IGitHubService
             {
                 try
                 {
-                    // Get team repositories
                     var teamRepos = await _client.Organization.Team.GetAllRepositories(team.Id);
                     await onRepositories(teamRepos);
                 }
@@ -331,7 +326,6 @@ public sealed class GitHubService : IGitHubService
             return Task.CompletedTask;
         });
 
-        // Order by updated date (most recent first)
         return pullRequests.OrderByDescending(pr => pr.UpdatedAt).ToList();
     }
 
@@ -350,7 +344,6 @@ public sealed class GitHubService : IGitHubService
 
                 try
                 {
-                    // Get open pull requests for each repository
                     var request = new PullRequestRequest
                     {
                         State = ItemStateFilter.Open

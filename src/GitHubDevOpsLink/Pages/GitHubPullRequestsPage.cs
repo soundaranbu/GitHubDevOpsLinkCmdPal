@@ -51,7 +51,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
     {
         _logger.LogInformation("GitHubPullRequestsPage.GetItems() - Starting to load GitHub pull requests");
 
-        // Initialize items list with Configure GitHub as default first item
         // The config page reads the saved settings when it is created, so a changed config file gets a new item
         // instead of changing the command of a shared one while other builds or the host use it
         var configureItem = _itemList.GetOrCreate($"configure|{System.IO.File.GetLastWriteTimeUtc(AppDataPathManager.GetGitHubConfigPath()).Ticks}", () => new ListItem(new GitHubTokenConfigPage())
@@ -65,7 +64,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
         
         try
         {
-            // Check if authenticated
             _logger.LogDebug("Checking GitHub authentication status");
             bool isAuthenticated = _githubService.IsAuthenticatedAsync()
                                                 .GetAwaiter()
@@ -84,7 +82,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
 
             _logger.LogInformation("User is authenticated with GitHub");
 
-            // Get current user
             _logger.LogDebug("Fetching current GitHub user");
             string userName = _githubService.GetCurrentUserAsync()
                                     .GetAwaiter()
@@ -92,12 +89,10 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
             
             _logger.LogInformation("Current GitHub user: {UserName}", userName);
 
-            // Get configuration
             string? organization = _githubService.Configuration?.Organization;
             string[]? teamNames = _githubService.Configuration?.TeamNames;
             string[]? topics = _githubService.Configuration?.Topics;
 
-            // Build filter description
             var filters = new List<string>();
             if (_scope != PullRequestScope.All)
                 filters.Add(_scope.Describe());
@@ -113,7 +108,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
             string filterInfo = filters.Count > 0 ? string.Join(" | ", filters) : "No filters applied";
             _logger.LogInformation("GitHub filters: {FilterInfo}", filterInfo);
 
-            // Check database for cached data
             _logger.LogDebug("Checking database for cached pull requests for user: {UserName}", userName);
             var lastFetchTime = _githubCacheService.GetLastPullRequestFetchTimeAsync(userName)
                                                   .GetAwaiter()
@@ -173,7 +167,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
 
             items.Add(refreshItem);
 
-            // Add header with user info and filters
             string headerSubtitle = $"Found {pullRequests.Count} open pull request(s) | {filterInfo}";
             items.Add(_itemList.GetOrCreate(
                 $"header|{userName}|{headerSubtitle}",
@@ -186,7 +179,6 @@ internal sealed partial class GitHubPullRequestsPage : DynamicListPage
             UpdateTopicFilters(pullRequests);
             string topic = Filters is TopicFilters { CurrentFilterId: not AllTopicsId and { Length: > 0 } selected } ? selected : string.Empty;
 
-            // Add pull requests
             if (search.Length > 0 || topic.Length > 0)
             {
                 // While searching or filtering, only matching pull requests and their repo headers are shown

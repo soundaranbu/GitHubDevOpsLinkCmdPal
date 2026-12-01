@@ -46,7 +46,6 @@ internal sealed partial class GitHubRepoPullRequestsPage : ListPage
         
         try
         {
-            // Check if authenticated
             _logger.LogDebug("Checking GitHub authentication status");
             bool isAuthenticated = _githubService.IsAuthenticatedAsync()
                                                  .GetAwaiter()
@@ -70,14 +69,12 @@ internal sealed partial class GitHubRepoPullRequestsPage : ListPage
                 ];
             }
 
-            // Get current user
             string userName = _githubService.GetCurrentUserAsync()
                                             .GetAwaiter()
                                             .GetResult();
             
             _logger.LogInformation("Current GitHub user: {UserName}", userName);
 
-            // Check database for cached pull requests
             _logger.LogDebug("Checking database for cached pull requests");
             var lastFetchTime = _githubCacheService.GetLastPullRequestFetchTimeAsync(userName)
                                                    .GetAwaiter()
@@ -123,7 +120,6 @@ internal sealed partial class GitHubRepoPullRequestsPage : ListPage
 
             items.Add(PullRequestRefresh.CreateItem(_itemList, _githubService, _githubCacheService, userName, cacheInfo, _logger));
 
-            // Add repository info header
             string headerSubtitle = $"Found {pullRequests.Count} open pull request(s)";
             items.Add(_itemList.GetOrCreate(
                 $"header|{headerSubtitle}",

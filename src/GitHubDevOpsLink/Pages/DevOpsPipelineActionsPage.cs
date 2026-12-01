@@ -29,10 +29,8 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
     {
         var items = new List<IListItem>();
 
-        // Build the pipeline URL
         string pipelineUrl = $"https://dev.azure.com/{_organization}/{_project}/_build?definitionId={_pipeline.Id}";
 
-        // Add pipeline link
         items.Add(
             new ListItem(new OpenUrlCommand(pipelineUrl))
             {
@@ -40,7 +38,6 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
                 Subtitle = "View pipeline definition in Azure DevOps"
             });
 
-        // Add repository link if available
         if (!string.IsNullOrEmpty(_pipeline.RepositoryUrl))
         {
             items.Add(
@@ -51,7 +48,6 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
                 });
         }
 
-        // Add last run link if available
         if (_pipeline.LastBuildId.HasValue)
         {
             string lastRunUrl = $"https://dev.azure.com/{_organization}/{_project}/_build/results?buildId={_pipeline.LastBuildId.Value}";
@@ -63,7 +59,6 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
                 });
         }
 
-        // Add pipeline info
         items.Add(
             new ListItem(new NoOpCommand())
             {

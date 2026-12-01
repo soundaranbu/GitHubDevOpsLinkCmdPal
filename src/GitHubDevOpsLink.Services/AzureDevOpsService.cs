@@ -74,7 +74,6 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
             _logger.LogInformation("Azure DevOps configuration saved successfully to {ConfigPath}", AppDataPathManager.GetAzureDevOpsConfigPath());
 
-            // Reload configuration and reinitialize connection
             _config = LoadConfiguration();
             _connection?.Dispose();
             _connection = InitializeConnection();
@@ -142,7 +141,6 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                 return false;
             }
 
-            // Try to connect and get a client to validate the connection
             var buildClient = await _connection.GetClientAsync<BuildHttpClient>();
             bool isValid = buildClient != null;
 
@@ -174,12 +172,10 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
             _logger.LogDebug("Retrieved {Count} pipeline definitions from Azure DevOps", definitions.Count);
 
-            // Filter by configured paths if any
             if (_config.Paths is { Length: > 0 })
             {
                 _logger.LogDebug("Filtering pipelines by {PathCount} configured paths", _config.Paths.Length);
 
-                // Filter pipelines that match any of the configured paths
                 var filteredDefinitions = definitions.Where(d =>
                 {
                     string pipelinePath = d.Path ?? "\\";
@@ -199,7 +195,6 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
             }
             else
             {
-                // No path filter, return all pipelines
                 pipelines.AddRange(definitions);
                 _logger.LogInformation("No path filter configured, returning all {Count} pipelines", pipelines.Count);
             }
@@ -300,7 +295,6 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                 int id = pipeline.Id;
                 int? lastBuildId = null;
 
-                // Get repository URL if available
                 string repositoryUrl = string.Empty;
                 try
                 {
@@ -322,7 +316,6 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                     _logger.LogWarning(ex, "Failed to get repository info for pipeline {PipelineId}", id);
                 }
 
-                // Get the latest build info if available
                 string subtitle = $"ID: {id} | Status: {queueStatus}";
 
                 try
@@ -377,11 +370,9 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
         var allPipelines = await GetPipelineViewModelsAsync();
 
-        // Normalize the repository URL for comparison (remove .git suffix, trailing slashes, etc.)
         string normalizedRepoUrl = NormalizeRepositoryUrl(repositoryUrl);
         _logger.LogDebug("Normalized repository URL: {NormalizedUrl}", normalizedRepoUrl);
 
-        // Filter pipelines that match the repository URL
         var matchingPipelines = allPipelines
                                 .Where(p => !string.IsNullOrEmpty(p.RepositoryUrl) &&
                                             NormalizeRepositoryUrl(p.RepositoryUrl)
@@ -399,15 +390,12 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
             return string.Empty;
         }
 
-        // Remove trailing .git suffix
         string normalized = url.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
             ? url.Substring(0, url.Length - 4)
             : url;
 
-        // Remove trailing slashes
         normalized = normalized.TrimEnd('/');
 
-        // Convert to lowercase for case-insensitive comparison
         return normalized.ToLowerInvariant();
     }
 

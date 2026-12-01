@@ -31,16 +31,13 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
         try
         {
-            // First, cleanup invalid linked repositories
             _logger.LogDebug("Running cleanup of invalid linked repositories before scanning");
             var cleanedCount = await CleanupInvalidLinkedRepositoriesAsync(owner);
             _logger.LogInformation("Cleanup completed: {CleanedCount} invalid links removed", cleanedCount);
 
-            // Get all GitHub repositories from database
             var repositories = await _databaseService.GetGitHubRepositoriesAsync(owner);
             _logger.LogInformation("Found {RepositoryCount} repositories in database for owner: {Owner}", repositories.Count, owner);
 
-            // Get all subdirectories in work folder
             string[] gitRepositoryPaths = Directory.GetDirectories(workFolderPath, ".git", SearchOption.AllDirectories);
 
             _logger.LogDebug("Found {DirectoryCount} directories to scan", gitRepositoryPaths.Length);
@@ -61,7 +58,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
                 _logger.LogDebug("Checking git repository at: {Directory}", gitRepositoryPath);
 
-                // Get remote URL using LibGit2Sharp
                 string? remoteUrl = GetGitRemoteUrl(gitRepositoryRootPath);
                 if (string.IsNullOrEmpty(remoteUrl))
                 {
@@ -70,7 +66,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
                 }
 
                 _logger.LogDebug("Found remote URL: {RemoteUrl} for directory: {Directory}", remoteUrl, gitRepositoryRootPath);
-                // Match with GitHub repositories
                 var matchedRepo = repositories.FirstOrDefault(r => IsRemoteUrlMatch(r.HtmlUrl, remoteUrl));
                 if (matchedRepo != null)
                 {
@@ -120,7 +115,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
     private Credentials GetGitHubCredentials()
     {
-        // Use the injected GitHub service to get the token
         var token = _githubService?.Configuration?.Token;
 
         if (!string.IsNullOrEmpty(token))
@@ -140,11 +134,9 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
     private static bool IsRemoteUrlMatch(string githubUrl, string remoteUrl)
     {
-        // Normalize URLs for comparison
         string? normalizedGithubUrl = NormalizeGitHubUrl(githubUrl);
         string? normalizedRemoteUrl = NormalizeGitHubUrl(remoteUrl);
 
-        // If either URL couldn't be normalized, they don't match
         if (normalizedGithubUrl is null || normalizedRemoteUrl is null)
             return false;
 
@@ -201,15 +193,12 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
                 return null;
             }
 
-            // Create target directory path
             var targetPath = Path.Combine(workFolderPath, repositoryName);
 
-            // Check if directory already exists
             if (Directory.Exists(targetPath))
             {
                 _logger.LogWarning("Directory already exists at: {TargetPath}", targetPath);
 
-                // Check if it's a valid git repository
                 if (LibGit2Sharp.Repository.IsValid(targetPath))
                 {
                     _logger.LogInformation("Directory is already a valid git repository, updating local path in database");
@@ -223,10 +212,8 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
                 }
             }
 
-            // Clone the repository using LibGit2Sharp
             _logger.LogDebug("Starting clone operation to: {TargetPath}", targetPath);
 
-            // Configure clone options with authentication
             var cloneOptions = new CloneOptions
             {
                 FetchOptions =
@@ -239,7 +226,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
             _logger.LogInformation("Successfully cloned repository to: {ClonedPath}", clonedPath);
 
-            // Update the database with the local path
             await _databaseService.UpdateRepositoryLocalPathAsync(repositoryId, targetPath);
 
             return targetPath;
@@ -257,7 +243,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
         try
         {
-            // Get all repositories for the owner from database
             var repositories = await _databaseService.GetGitHubRepositoriesAsync(owner);
             _logger.LogDebug("Found {RepositoryCount} repositories in database for owner: {Owner}", repositories.Count, owner);
 
@@ -265,7 +250,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
             foreach (var repository in repositories)
             {
-                // Skip repositories without local paths
                 if (string.IsNullOrEmpty(repository.LocalPath))
                 {
                     continue;
@@ -273,31 +257,26 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
 
                 _logger.LogDebug("Checking local path for repository {FullName}: {LocalPath}", repository.FullName, repository.LocalPath);
 
-                // Check if the directory still exists
                 if (!Directory.Exists(repository.LocalPath))
                 {
                     _logger.LogInformation("Local path no longer exists for repository {FullName}: {LocalPath}. Clearing link.", 
                         repository.FullName, repository.LocalPath);
                     
-                    // Clear the local path in database
                     await _databaseService.UpdateRepositoryLocalPathAsync(repository.Id, null);
                     cleanedCount++;
                     continue;
                 }
 
-                // Check if it's still a valid git repository
                 if (!Repository.IsValid(repository.LocalPath))
                 {
                     _logger.LogInformation("Local path is no longer a valid git repository for {FullName}: {LocalPath}. Clearing link.", 
                         repository.FullName, repository.LocalPath);
                     
-                    // Clear the local path in database
                     await _databaseService.UpdateRepositoryLocalPathAsync(repository.Id, null);
                     cleanedCount++;
                     continue;
                 }
 
-                // Optionally verify the remote URL still matches
                 var remoteUrl = GetGitRemoteUrl(repository.LocalPath);
                 if (!string.IsNullOrEmpty(remoteUrl))
                 {
@@ -306,7 +285,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
                         _logger.LogWarning("Remote URL mismatch for repository {FullName}. Expected: {ExpectedUrl}, Found: {ActualUrl}. Clearing link.",
                             repository.FullName, repository.HtmlUrl, remoteUrl);
                         
-                        // Clear the local path in database
                         await _databaseService.UpdateRepositoryLocalPathAsync(repository.Id, null);
                         cleanedCount++;
                     }
@@ -316,7 +294,6 @@ public sealed class LocalRepositoryService : ILocalRepositoryService
                     _logger.LogWarning("Could not get remote URL for repository {FullName} at {LocalPath}. Clearing link.",
                         repository.FullName, repository.LocalPath);
                     
-                    // Clear the local path in database
                     await _databaseService.UpdateRepositoryLocalPathAsync(repository.Id, null);
                     cleanedCount++;
                 }

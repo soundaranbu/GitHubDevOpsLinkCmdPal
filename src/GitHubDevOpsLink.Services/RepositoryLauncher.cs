@@ -43,7 +43,6 @@ public sealed class RepositoryLauncher(ILogger<RepositoryLauncher> logger) : IRe
         {
             logger.LogInformation("Opening repository in Visual Studio: {LocalPath}", localPath);
 
-            // Look for solution files (.sln and .slnx)
             var slnFiles = Directory.GetFiles(localPath, "*.sln", SearchOption.AllDirectories);
             var slnxFiles = Directory.GetFiles(localPath, "*.slnx", SearchOption.AllDirectories);
             
@@ -56,13 +55,11 @@ public sealed class RepositoryLauncher(ILogger<RepositoryLauncher> logger) : IRe
             }
             else if (slnFiles.Length > 0)
             {
-                // Fall back to .sln (classic solution format)
                 targetPath = slnFiles[0];
                 logger.LogDebug("Found .sln solution file: {SolutionFile}", targetPath);
             }
             else
             {
-                // If no solution file, just open the folder
                 targetPath = localPath;
                 logger.LogDebug("No solution file found, opening folder");
             }
@@ -101,7 +98,6 @@ public sealed class RepositoryLauncher(ILogger<RepositoryLauncher> logger) : IRe
                 return false;
             }
 
-            // Check for .slnx files (newer format)
             var slnxFiles = Directory.GetFiles(localPath, "*.slnx", SearchOption.AllDirectories);
             if (slnxFiles.Length > 0)
             {
@@ -109,7 +105,6 @@ public sealed class RepositoryLauncher(ILogger<RepositoryLauncher> logger) : IRe
                 return true;
             }
 
-            // Check for .sln files (classic format)
             var slnFiles = Directory.GetFiles(localPath, "*.sln", SearchOption.AllDirectories);
             if (slnFiles.Length > 0)
             {
@@ -200,7 +195,6 @@ public sealed class RepositoryLauncher(ILogger<RepositoryLauncher> logger) : IRe
                 logger.LogDebug("Windows Terminal not available, falling back to PowerShell");
             }
 
-            // Fallback to PowerShell
             startInfo = new ProcessStartInfo
             {
                 FileName = "powershell.exe",

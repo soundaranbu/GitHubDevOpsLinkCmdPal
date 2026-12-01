@@ -75,7 +75,6 @@ public sealed class DatabaseService : IDatabaseService
             var existing = await context.GitHubRepositories.FindAsync(entity.Id);
             if (existing != null)
             {
-                // Update existing
                 existing.Name = entity.Name;
                 existing.FullName = entity.FullName;
                 existing.Description = entity.Description;
@@ -89,7 +88,6 @@ public sealed class DatabaseService : IDatabaseService
             }
             else
             {
-                // Add new
                 await context.GitHubRepositories.AddAsync(entity);
             }
         }
@@ -239,7 +237,6 @@ public sealed class DatabaseService : IDatabaseService
             var existing = await context.GitHubPullRequests.FindAsync(entity.Id);
             if (existing != null)
             {
-                // Update existing
                 existing.Number = entity.Number;
                 existing.Title = entity.Title;
                 existing.HtmlUrl = entity.HtmlUrl;
@@ -267,7 +264,6 @@ public sealed class DatabaseService : IDatabaseService
             }
             else
             {
-                // Add new
                 await context.GitHubPullRequests.AddAsync(entity);
             }
         }
@@ -354,7 +350,6 @@ public sealed class DatabaseService : IDatabaseService
             var existing = await context.AzureDevOpsPipelines.FindAsync(entity.Id);
             if (existing != null)
             {
-                // Update existing
                 existing.Name = entity.Name;
                 existing.Path = entity.Path;
                 existing.RepositoryUrl = entity.RepositoryUrl;
@@ -365,7 +360,6 @@ public sealed class DatabaseService : IDatabaseService
             }
             else
             {
-                // Add new
                 await context.AzureDevOpsPipelines.AddAsync(entity);
             }
         }
@@ -388,10 +382,8 @@ public sealed class DatabaseService : IDatabaseService
     {
         await using var context = new AppDbContext();
         
-        // Normalize the repository URL for comparison
         string normalizedRepoUrl = NormalizeRepositoryUrl(repositoryUrl);
 
-        // First get all pipelines from database
         var allPipelines = await context.AzureDevOpsPipelines
             .Where(p => p.RepositoryUrl != null && p.RepositoryUrl != string.Empty)
             .ToListAsync();
@@ -438,15 +430,12 @@ public sealed class DatabaseService : IDatabaseService
             return string.Empty;
         }
 
-        // Remove trailing .git suffix
         string normalized = url.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
             ? url.Substring(0, url.Length - 4)
             : url;
 
-        // Remove trailing slashes
         normalized = normalized.TrimEnd('/');
 
-        // Convert to lowercase for case-insensitive comparison
         return normalized.ToLowerInvariant();
     }
 }

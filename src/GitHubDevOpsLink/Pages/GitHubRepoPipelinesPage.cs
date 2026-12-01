@@ -46,7 +46,6 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
         
         try
         {
-            // Check if Azure DevOps is configured
             _logger.LogDebug("Checking Azure DevOps configuration");
             bool isConfigured = _azureDevOpsService.IsConfigured();
 
@@ -68,14 +67,12 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
                 ];
             }
 
-            // Get organization and project from configuration
             var config = _azureDevOpsService.Configuration;
             string organization = config?.Organization ?? string.Empty;
             string project = config?.Project ?? string.Empty;
             
             _logger.LogInformation("Azure DevOps configured - Organization: {Organization}, Project: {Project}", organization, project);
 
-            // Check database for cached pipelines
             _logger.LogDebug("Checking database for cached pipelines");
             var lastFetchTime = _azureDevOpsCacheService.GetLastFetchTimeAsync(organization, project)
                                                         .GetAwaiter()
@@ -122,7 +119,6 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
                 () => PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger),
                 _logger));
 
-            // Add repository info header
             string headerSubtitle = $"Found {pipelines.Count} associated pipeline(s) (stored in SQLite database)";
             items.Add(_itemList.GetOrCreate(
                 $"header|{headerSubtitle}",
@@ -151,7 +147,6 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
             else
             {
                 _logger.LogDebug("Building list items for {PipelineCount} pipelines", pipelines.Count);
-                // Add each pipeline with navigation to PipelineActionsPage
                 foreach (var pipeline in pipelines)
                 {
                     string subtitle = pipeline.Subtitle;

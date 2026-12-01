@@ -42,7 +42,6 @@ internal sealed partial class DevOpsConfigForm : FormContent
         
         _logger.LogDebug("DevOpsConfigForm initialized");
         
-        // Load existing configuration from service
         var config = _azureDevOpsService.Configuration;
         string orgValue = config?.Organization ?? "";
         string projectValue = config?.Project ?? "";
@@ -218,7 +217,6 @@ internal sealed partial class DevOpsConfigForm : FormContent
                 return CommandResult.KeepOpen();
             }
 
-            // Parse paths if provided
             string[]? paths = null;
             if (!string.IsNullOrWhiteSpace(pathsInput))
             {
@@ -228,11 +226,9 @@ internal sealed partial class DevOpsConfigForm : FormContent
 
             _logger.LogInformation("Creating configuration for Organization: {Organization}, Project: {Project}", organization, project);
 
-            // Save configuration using AzureDevOpsService
             _azureDevOpsService.SaveConfig(organization, project, token, paths);
             _logger.LogInformation("Configuration saved successfully");
 
-            // Show confirmation
             var confirmArgs = new ConfirmationArgs
             {
                 PrimaryCommand = new AnonymousCommand(() =>
