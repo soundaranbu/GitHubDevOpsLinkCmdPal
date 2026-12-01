@@ -19,27 +19,12 @@ services.AddSingleton<ILocalRepositoryService, LocalRepositoryService>();
 
 var serviceProvider = services.BuildServiceProvider();
 
-var azureDevOpsService = serviceProvider.GetRequiredService<IAzureDevOpsService>();
-var azureDevOpsCacheService = serviceProvider.GetRequiredService<IAzureDevOpsCacheService>();
 var githubService = serviceProvider.GetRequiredService<IGitHubService>();
 
 
 await githubService.IsAuthenticatedAsync();
 await githubService.GetRepositoriesAsync();
-//await DevOps();
 
-async Task DevOps()
-{
-    var devOpsViewModels = await azureDevOpsService.GetPipelineViewModelsAsync();
-
-    await azureDevOpsCacheService.SavePipelinesAsync(devOpsViewModels, "test-org", "test-project");
-
-    Console.WriteLine("Azure DevOps Pipelines:");
-    foreach (var pipeline in devOpsViewModels)
-    {
-        Console.WriteLine($"- {pipeline.Name} (ID: {pipeline.Id})");
-    }
-}
 
 static void ConfigureSerilog()
 {

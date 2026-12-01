@@ -142,7 +142,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
 
     public override ICommandResult SubmitForm(string inputs, string data) => HandleSubmit(inputs, data);
 
-    private ICommandResult HandleSubmit(string inputs, string data)
+    private CommandResult HandleSubmit(string inputs, string data)
     {
         _logger.LogInformation("GitHubTokenConfigForm.SubmitForm() - Form submission started");
 
@@ -173,7 +173,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
         }
     }
 
-    private ICommandResult Validate()
+    private CommandResult Validate()
     {
         string? token = _token.Value?.Trim();
         string? organization = _organization.Value?.Trim();
@@ -202,7 +202,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
         return ShowStatus(result.IsSuccess, result.Message);
     }
 
-    private ICommandResult Save()
+    private CommandResult Save()
     {
         string? token = _token.Value?.Trim();
         string? organization = _organization.Value?.Trim();
@@ -255,7 +255,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
     }
 
     // Re-renders the card with the values just submitted plus the result message, and keeps the page open.
-    private ICommandResult ShowStatus(bool success, string message)
+    private CommandResult ShowStatus(bool success, string message)
     {
         _statusMessage = message;
         _statusIsError = !success;
@@ -275,7 +275,8 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
 
         if (!string.IsNullOrEmpty(_statusMessage))
         {
-            body.Add(new JsonObject
+            // Typed as JsonNode so the non-generic Add is used (the generic one is not trim or AOT safe)
+            JsonNode status = new JsonObject
             {
                 ["type"] = "TextBlock",
                 ["text"] = _statusMessage,
@@ -283,7 +284,8 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
                 ["weight"] = "bolder",
                 ["color"] = _statusIsError ? "attention" : "good",
                 ["spacing"] = "medium",
-            });
+            };
+            body.Add(status);
         }
 
         var card = new JsonObject
@@ -292,8 +294,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
             ["type"] = "AdaptiveCard",
             ["version"] = "1.5",
             ["body"] = body,
-            ["actions"] = new JsonArray
-            {
+            ["actions"] = new JsonArray(
                 new JsonObject
                 {
                     ["type"] = "Action.Submit",
@@ -306,8 +307,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
                     ["type"] = "Action.Submit",
                     ["title"] = "Validate Connection",
                     ["data"] = new JsonObject { [ActionKey] = ValidateAction },
-                },
-            },
+                }),
         };
 
         TemplateJson = card.ToJsonString();

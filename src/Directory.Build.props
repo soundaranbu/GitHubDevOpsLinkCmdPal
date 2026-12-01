@@ -9,6 +9,7 @@
     <AnalysisMode>Recommended</AnalysisMode>
     <_SkipUpgradeNetAnalyzersNuGetWarning>true</_SkipUpgradeNetAnalyzersNuGetWarning>
     <NuGetAuditMode>direct</NuGetAuditMode>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PlatformTarget>$(Platform)</PlatformTarget>
   </PropertyGroup>
 </Project>

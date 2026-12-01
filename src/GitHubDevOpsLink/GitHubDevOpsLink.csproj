@@ -70,6 +70,8 @@
 		<CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
 		<!-- Suppress DynamicallyAccessedMemberTypes.PublicParameterlessConstructor in fallback code path of Windows SDK projection -->
 		<WarningsNotAsErrors>IL2081;$(WarningsNotAsErrors)</WarningsNotAsErrors>
+		<!-- The extension is a COM server registered through the manifest, so the Command Palette winmd has no implementation file to point at -->
+		<NoWarn>$(NoWarn);APPX1707</NoWarn>
 
 		<!-- When publishing trimmed, make sure to treat trimming warnings as build errors -->
 		<ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>

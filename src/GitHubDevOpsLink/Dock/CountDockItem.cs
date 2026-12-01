@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using GitHubDevOpsLink.Services;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace GitHubDevOpsLink.Dock;
 
 // A dock button that shows a count in its title and refreshes itself in the background.
-internal sealed partial class CountDockItem : ListItem
+internal sealed partial class CountDockItem : ListItem, IDisposable
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan RemoteFetchBackoff = TimeSpan.FromMinutes(15);
@@ -58,7 +59,7 @@ internal sealed partial class CountDockItem : ListItem
 
             int? count = await _loadCount(allowRemoteFetch);
 
-            Title = count?.ToString() ?? "–";
+            Title = count?.ToString(CultureInfo.CurrentCulture) ?? "–";
             Subtitle = count.HasValue ? _label : $"{_label} (not configured)";
         }
         catch (Exception ex)
@@ -72,4 +73,6 @@ internal sealed partial class CountDockItem : ListItem
             Interlocked.Exchange(ref _refreshing, 0);
         }
     }
+
+    public void Dispose() => _timer.Dispose();
 }

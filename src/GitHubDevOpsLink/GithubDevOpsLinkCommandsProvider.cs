@@ -81,7 +81,7 @@ public partial class GitHubDevOpsLinkCommandsProvider : CommandProvider
             allowRemoteFetch => DockCountLoaders.LoadGitHubPullRequestsAsync(allowRemoteFetch, scope));
     }
 
-    private static ICommandItem CreateBand(string id, string title, CountDockItem item)
+    private static WrappedDockItem CreateBand(string id, string title, CountDockItem item)
     {
         return new WrappedDockItem([item], id, title);
     }
