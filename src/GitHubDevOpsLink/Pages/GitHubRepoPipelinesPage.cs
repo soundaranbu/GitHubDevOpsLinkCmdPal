@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using GitHubDevOpsLink.Services;
@@ -15,6 +15,7 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
     private readonly IAzureDevOpsCacheService _azureDevOpsCacheService;
     private readonly ILogger<GitHubRepoPipelinesPage> _logger;
     private readonly GitHubRepositoryEntity _repository;
+    private readonly StableItemList _itemList = new();
 
     public GitHubRepoPipelinesPage(GitHubRepositoryEntity repository)
     {
@@ -23,14 +24,23 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
         _azureDevOpsCacheService = ServiceContainer.GetService<IAzureDevOpsCacheService>();
         _logger = ServiceContainer.GetService<ILoggerFactory>().CreateLogger<GitHubRepoPipelinesPage>();
 
-        Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
+        Icon = PageIcons.Pipelines;
         Title = $"Pipelines for {repository.Name}";
         Name = "Repo Pipelines";
         
+        // Pipelines are saved as they arrive, so the list is rebuilt after every batch
+        PipelineSync.Subscribe(this, static page => page.RaiseItemsChanged());
+
         _logger.LogDebug("GitHubRepoPipelinesPage initialized for repository: {RepoName}", repository.Name);
     }
 
-    public override IListItem[] GetItems()
+    private RefreshFeedback? _refresh;
+
+    private RefreshFeedback Refresh => _refresh ??= new RefreshFeedback(this, "pipelines", () => RaiseItemsChanged());
+
+    public override IListItem[] GetItems() => Refresh.Build(_itemList, BuildItems, () => PipelineSync.IsRunning);
+
+    private IListItem[] BuildItems()
     {
         _logger.LogInformation("GitHubRepoPipelinesPage.GetItems() - Loading pipelines for repository: {RepoFullName}", _repository.FullName);
         
@@ -80,101 +90,63 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
                 _logger.LogDebug("No previous fetch time found in cache");
             }
 
-            List<PipelineViewModel> pipelines;
-            bool usingCache = false;
-
-            // Try to get from cache first - always use cache if available
+            // The cache is shown right away. When nothing was ever fetched the pipelines load in the background.
             _logger.LogDebug("Attempting to retrieve cached pipelines for repository: {RepoUrl}", _repository.HtmlUrl);
             var cachedPipelines = _azureDevOpsCacheService
                                   .GetCachedPipelinesByRepositoryAsync(_repository.HtmlUrl)
                                   .GetAwaiter()
                                   .GetResult();
-            
+
             _logger.LogInformation("Found {CachedPipelineCount} cached pipelines for repository", cachedPipelines.Count);
 
-            if (cachedPipelines.Count > 0 || lastFetchTime.HasValue)
+            if (cachedPipelines.Count == 0 && !lastFetchTime.HasValue && !PipelineSync.HasCompleted)
             {
-                // Convert entities to view models
-                pipelines = cachedPipelines.Select(p => _azureDevOpsCacheService.ConvertToViewModel(p)).ToList();
-                usingCache = true;
-                _logger.LogInformation("Using cached pipeline data");
+                _logger.LogInformation("No cache found - loading pipelines from Azure DevOps API in the background");
+                _ = PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger);
             }
-            else
-            {
-                _logger.LogInformation("No cache found - fetching fresh pipelines from Azure DevOps API");
-                // No cache, fetch fresh and save
-                var allPipelines = _azureDevOpsService.GetPipelineViewModelsAsync()
-                                                      .GetAwaiter()
-                                                      .GetResult();
-                
-                _logger.LogInformation("Fetched {TotalPipelineCount} total pipelines from Azure DevOps API", allPipelines.Count);
-                
-                // Save to database
-                _logger.LogDebug("Saving pipelines to database cache");
-                _azureDevOpsCacheService.SavePipelinesAsync(allPipelines, organization, project)
-                                        .GetAwaiter()
-                                        .GetResult();
-                
-                // Filter by repository
-                pipelines = _azureDevOpsService.GetPipelineViewModelsByRepositoryAsync(_repository.HtmlUrl)
-                                               .GetAwaiter()
-                                               .GetResult();
-                lastFetchTime = DateTime.UtcNow;
-                _logger.LogInformation("Pipelines saved to database cache. Found {FilteredPipelineCount} pipelines for this repository", pipelines.Count);
-            }
+
+            bool syncing = PipelineSync.IsRunning;
+            var pipelines = cachedPipelines.Select(p => _azureDevOpsCacheService.ConvertToViewModel(p)).ToList();
 
             var items = new List<IListItem>();
 
-            // Add refresh option
-            string cacheInfo = lastFetchTime.HasValue 
-                ? $"Last updated: {lastFetchTime.Value.ToLocalTime():HH:mm:ss}" 
-                : "Never fetched";
-            
-            if (usingCache)
-            {
-                cacheInfo += " (from cache - click to refresh)";
-            }
-
+            string cacheInfo = SyncRefresh.DescribeCache(lastFetchTime, syncing, PipelineSync.Progress, "Loading pipelines...");
             _logger.LogDebug("Cache info: {CacheInfo}", cacheInfo);
 
-            items.Add(
-                new ListItem(
-                    new AnonymousCommand(() =>
-                    {
-                        _logger.LogInformation("Refresh button clicked - clearing pipeline cache");
-                        var devOpsService = ServiceContainer.GetService<IAzureDevOpsService>();
-                        var cacheService = ServiceContainer.GetService<IAzureDevOpsCacheService>();
-                        var cfg = devOpsService.Configuration;
-                        string org = cfg?.Organization ?? string.Empty;
-                        string proj = cfg?.Project ?? string.Empty;
-                        cacheService.ClearCacheAsync(org, proj).GetAwaiter().GetResult();
-                        _logger.LogInformation("Pipeline cache cleared successfully");
-                    })
-                    {
-                        Name = "Refresh"
-                    })
-                {
-                    Title = "Refresh Pipelines",
-                    Subtitle = cacheInfo
-                });
+            items.Add(SyncRefresh.CreateItem(
+                _itemList,
+                "Refresh Pipelines",
+                cacheInfo,
+                "pipelines",
+                () => PipelineSync.IsRunning,
+                () => PipelineSync.Start(_azureDevOpsService, _azureDevOpsCacheService, organization, project, _logger),
+                _logger));
 
             // Add repository info header
-            items.Add(
-                new ListItem(new NoOpCommand())
+            string headerSubtitle = $"Found {pipelines.Count} associated pipeline(s) (stored in SQLite database)";
+            items.Add(_itemList.GetOrCreate(
+                $"header|{headerSubtitle}",
+                () => new ListItem(new NoOpCommand())
                 {
                     Title = $"Repository: {_repository.FullName}",
-                    Subtitle = $"Found {pipelines.Count} associated pipeline(s) (stored in SQLite database)"
-                });
+                    Subtitle = headerSubtitle
+                }));
 
             if (pipelines.Count == 0)
             {
+                if (syncing)
+                {
+                    return items.ToArray();
+                }
+
                 _logger.LogInformation("No pipelines found for repository: {RepoFullName}", _repository.FullName);
-                items.Add(
-                    new ListItem(new NoOpCommand())
+                items.Add(_itemList.GetOrCreate(
+                    "empty",
+                    () => new ListItem(new NoOpCommand())
                     {
                         Title = "No Pipelines Found",
                         Subtitle = "No Azure DevOps pipelines are associated with this repository"
-                    });
+                    }));
             }
             else
             {
@@ -191,12 +163,13 @@ internal sealed partial class GitHubRepoPipelinesPage : ListPage
 
                     _logger.LogTrace("Adding pipeline: {PipelineName} (ID: {PipelineId})", pipeline.Name, pipeline.Id);
 
-                    items.Add(
-                        new ListItem(new DevOpsPipelineActionsPage(pipeline, organization, project))
+                    items.Add(_itemList.GetOrCreate(
+                        $"pipeline|{pipeline.Id}|{pipeline.Name}|{subtitle}|{pipeline.RepositoryUrl}|{pipeline.LastBuildId}",
+                        () => new ListItem(new DevOpsPipelineActionsPage(pipeline, organization, project))
                         {
                             Title = pipeline.Name,
                             Subtitle = subtitle
-                        });
+                        }));
                 }
             }
 

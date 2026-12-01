@@ -44,7 +44,7 @@ public sealed class GitHubService : IGitHubService
         return null;
     }
 
-    public void SaveConfig(string token, string? organization, string[]? teamNames, string[]? topics, string? workFolderPath)
+    public void SaveConfig(string token, string? organization, string[]? teamNames, string[]? topics, string[]? reviewTopics, string? workFolderPath)
     {
         var config = new GitHubConfiguration
         {
@@ -52,6 +52,7 @@ public sealed class GitHubService : IGitHubService
             Organization = organization,
             TeamNames = teamNames,
             Topics = topics,
+            ReviewTopics = reviewTopics,
             WorkFolderPath = workFolderPath
         };
 
@@ -61,6 +62,10 @@ public sealed class GitHubService : IGitHubService
 
         _config = LoadConfiguration();
         _client = GetClient();
+
+        // An empty cache may be loaded again with the new settings
+        PullRequestSync.ResetCompleted();
+        RepositorySync.ResetCompleted();
     }
 
     private GitHubClient GetClient()
@@ -89,46 +94,138 @@ public sealed class GitHubService : IGitHubService
         }
     }
 
+    public async Task<GitHubConnectionResult> ValidateConnectionAsync(string token, string? organization)
+    {
+        var client = new GitHubClient(new ProductHeaderValue(nameof(GitHubService)))
+        {
+            Credentials = new Credentials(token)
+        };
+        client.SetRequestTimeout(TimeSpan.FromSeconds(15));
+
+        string step = "authenticating with GitHub";
+
+        try
+        {
+            var user = await client.User.Current();
+
+            // Fine-grained tokens report no scopes, so only classic tokens can be checked
+            var scopes = client.GetLastApiInfo()?.OauthScopes;
+            if (scopes is { Count: > 0 })
+            {
+                var missing = new List<string>();
+                if (!scopes.Contains("repo"))
+                {
+                    missing.Add("repo");
+                }
+
+                if (!scopes.Any(s => s is "read:org" or "write:org" or "admin:org"))
+                {
+                    missing.Add("read:org");
+                }
+
+                if (missing.Count > 0)
+                {
+                    return new GitHubConnectionResult(false,
+                        $"Connected as '{user.Login}', but the token is missing required scopes: {string.Join(", ", missing)}.");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(organization))
+            {
+                step = $"accessing organization '{organization}'";
+                await client.Organization.Get(organization);
+                return new GitHubConnectionResult(true, $"Connected as '{user.Login}'. Organization '{organization}' is accessible.");
+            }
+
+            return new GitHubConnectionResult(true, $"Connected as '{user.Login}'.");
+        }
+        catch (AuthorizationException)
+        {
+            return new GitHubConnectionResult(false, "GitHub rejected the token (401 Bad credentials). It may be invalid, expired or revoked.");
+        }
+        catch (RateLimitExceededException ex)
+        {
+            return new GitHubConnectionResult(false, $"GitHub API rate limit exceeded. Try again after {ex.Reset.LocalDateTime:t}.");
+        }
+        catch (ForbiddenException ex)
+        {
+            return new GitHubConnectionResult(false, $"Access was forbidden while {step} (403). {ex.Message}");
+        }
+        catch (NotFoundException)
+        {
+            return new GitHubConnectionResult(false, $"Not found while {step}. Check the organization name and that the token can access it (SSO-protected organizations need the token authorized).");
+        }
+        catch (ApiException ex)
+        {
+            return new GitHubConnectionResult(false, $"GitHub returned {(int)ex.StatusCode} while {step}: {ex.Message}");
+        }
+        catch (HttpRequestException ex)
+        {
+            return new GitHubConnectionResult(false, $"Could not reach GitHub: {ex.Message}");
+        }
+        catch (TaskCanceledException)
+        {
+            return new GitHubConnectionResult(false, "The request to GitHub timed out.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error while validating GitHub connection");
+            return new GitHubConnectionResult(false, $"Unexpected error while {step}: {ex.Message}");
+        }
+    }
+
     public async Task<List<Repository>> GetRepositoriesAsync()
     {
         var repositories = new List<Repository>();
 
-        try
+        await StreamRepositoriesAsync(batch =>
         {
-            var repos = await GetOrganizationRepositoriesAsync(_config?.Organization);
-            repositories.AddRange(repos);
+            repositories.AddRange(batch);
+            return Task.CompletedTask;
+        });
 
-            var teamRepos = await GetConfiguredTeamRepositoriesAsync();
-            repositories.AddRange(teamRepos);
+        // Order by full name
+        return repositories.OrderBy(r => r.FullName).ToList();
+    }
 
-            // Remove duplicates (same repo might be in multiple teams)
-            repositories = repositories
-                           .GroupBy(r => r.Id)
-                           .Select(g => g.First())
-                           .ToList();
+    public async Task<bool> StreamRepositoriesAsync(Func<IReadOnlyList<Repository>, Task> onBatch)
+    {
+        // The same repository might be in the organization and in several teams
+        var seen = new HashSet<long>();
+
+        async Task ReportAsync(IReadOnlyList<Repository> repositories)
+        {
+            var batch = repositories.Where(r => seen.Add(r.Id));
 
             // Filter by topics if specified
             if (_config?.Topics is { Length: > 0 })
             {
-                repositories = repositories
-                    .Where(r => r.Topics != null && r.Topics.Any(t => _config.Topics.Contains(t, StringComparer.OrdinalIgnoreCase)))
-                    .ToList();
+                batch = batch.Where(r => r.Topics != null && r.Topics.Any(t => _config.Topics.Contains(t, StringComparer.OrdinalIgnoreCase)));
             }
 
-            // Order by full name
-            repositories = repositories.OrderBy(r => r.FullName).ToList();
+            var list = batch.ToList();
+            if (list.Count > 0)
+            {
+                await onBatch(list);
+            }
+        }
+
+        try
+        {
+            bool organizationsRead = await StreamOrganizationRepositoriesAsync(_config?.Organization, ReportAsync);
+            bool teamsRead = await StreamConfiguredTeamRepositoriesAsync(ReportAsync);
+            return organizationsRead && teamsRead;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to retrieve team repositories");
+            return false;
         }
-
-        return repositories;
     }
 
-    private async Task<List<Repository>> GetConfiguredTeamRepositoriesAsync()
+    private async Task<bool> StreamConfiguredTeamRepositoriesAsync(Func<IReadOnlyList<Repository>, Task> onRepositories)
     {
-        List<Repository> repositories = [];
+        bool complete = true;
 
         try
         {
@@ -147,25 +244,28 @@ public sealed class GitHubService : IGitHubService
                 {
                     // Get team repositories
                     var teamRepos = await _client.Organization.Team.GetAllRepositories(team.Id);
-                    repositories.AddRange(teamRepos);
+                    await onRepositories(teamRepos);
                 }
                 catch (Exception ex)
                 {
+                    complete = false;
                     _logger.LogError(ex, "Failed to retrieve repositories for team: {TeamName}", team.Name);
                 }
             }
         }
         catch (Exception ex)
         {
+            complete = false;
             _logger.LogError(ex, "Failed to retrieve team repositories");
         }
 
-        return repositories;
+        return complete;
     }
 
-    private async Task<List<Repository>> GetOrganizationRepositoriesAsync(string? targetOrganization)
+    private async Task<bool> StreamOrganizationRepositoriesAsync(string? targetOrganization, Func<IReadOnlyList<Repository>, Task> onRepositories)
     {
-        List<Repository> repositories = [];
+        bool complete = true;
+        int total = 0;
 
         var organizations = await _client.Organization.GetAllForCurrent();
 
@@ -180,9 +280,11 @@ public sealed class GitHubService : IGitHubService
 
             try
             {
+                // One page per request so each page can be reported while the next one is still being fetched
                 var apiOptions = new ApiOptions
                 {
-                    PageSize = 500,
+                    PageSize = 100,
+                    PageCount = 1,
                     StartPage = 1
                 };
 
@@ -193,19 +295,21 @@ public sealed class GitHubService : IGitHubService
 
                     _logger.LogInformation("Retrieved {Count} repositories for organization {Org} (Page {Page})", orgRepos.Count,  organization.Login, apiOptions.StartPage);
 
-                    repositories.AddRange(orgRepos);
+                    total += orgRepos.Count;
+                    await onRepositories(orgRepos);
                     apiOptions.StartPage++;
                 } while (orgRepos.Count == apiOptions.PageSize);
             }
             catch (Exception ex)
             {
+                complete = false;
                 _logger.LogError(ex, "Failed to retrieve repositories for organization {Org}", organization.Login);
             }
         }
 
-        _logger.LogInformation("Total organization repositories retrieved: {TotalCount}", repositories.Count);
+        _logger.LogInformation("Total organization repositories retrieved: {TotalCount}", total);
 
-        return repositories;
+        return complete;
     }
 
     public async Task<string> GetCurrentUserAsync()
@@ -225,13 +329,29 @@ public sealed class GitHubService : IGitHubService
     {
         var pullRequests = new List<PullRequest>();
 
+        await StreamPullRequestsAsync(null, (batch, _, _) =>
+        {
+            pullRequests.AddRange(batch);
+            return Task.CompletedTask;
+        });
+
+        // Order by updated date (most recent first)
+        return pullRequests.OrderByDescending(pr => pr.UpdatedAt).ToList();
+    }
+
+    public async Task<bool> StreamPullRequestsAsync(IReadOnlyList<(long Id, string FullName)>? repositories, Func<IReadOnlyList<PullRequest>, int, int, Task> onRepositoryFetched)
+    {
+        bool complete = true;
+
         try
         {
-            // Get all team repositories first
-            var repositories = await GetRepositoriesAsync();
+            repositories ??= (await GetRepositoriesAsync()).Select(r => (r.Id, r.FullName)).ToList();
 
-            foreach (var repo in repositories)
+            for (int i = 0; i < repositories.Count; i++)
             {
+                var repo = repositories[i];
+                IReadOnlyList<PullRequest> repoPullRequests = [];
+
                 try
                 {
                     // Get open pull requests for each repository
@@ -240,23 +360,278 @@ public sealed class GitHubService : IGitHubService
                         State = ItemStateFilter.Open
                     };
 
-                    var repoPullRequests = await _client.PullRequest.GetAllForRepository(repo.Id, request);
-                    pullRequests.AddRange(repoPullRequests);
+                    repoPullRequests = await _client.PullRequest.GetAllForRepository(repo.Id, request);
                 }
                 catch (Exception ex)
                 {
+                    complete = false;
                     _logger.LogError(ex, "Failed to retrieve pull requests for repository {Repo}", repo.FullName);
+                }
+
+                await onRepositoryFetched(repoPullRequests, i + 1, repositories.Count);
+            }
+        }
+        catch (Exception ex)
+        {
+            complete = false;
+            _logger.LogError(ex, "Failed to retrieve pull requests");
+        }
+
+        return complete;
+    }
+
+    public async Task<Dictionary<long, PullRequestDetails>> GetPullRequestDetailsAsync(IEnumerable<PullRequestReference> pullRequests)
+    {
+        var details = new Dictionary<long, PullRequestDetails>();
+
+        // Each pull request needs several calls, so keep the number in flight small to stay clear of the secondary rate limit
+        using var gate = new SemaphoreSlim(4);
+        var tasks = pullRequests.Select(async pr =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                var result = await GetPullRequestDetailsAsync(pr);
+                lock (details)
+                {
+                    details[pr.Id] = result;
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToList();
+
+        await Task.WhenAll(tasks);
+        return details;
+    }
+
+    private async Task<PullRequestDetails> GetPullRequestDetailsAsync(PullRequestReference pr)
+    {
+        var reviewsTask = GetReviewersAsync(pr.Owner, pr.Repository, pr.Number);
+        var threadsTask = GetUnresolvedThreadsAsync(pr.Owner, pr.Repository, pr.Number);
+
+        // The head commit is needed for the checks, so the single pull request is fetched first
+        var (sha, mergeableState) = await GetPullRequestHeadAsync(pr.Owner, pr.Repository, pr.Number);
+        var (checksStatus, checksSummary) = sha.Length > 0
+            ? await GetChecksAsync(pr.Owner, pr.Repository, sha)
+            : (string.Empty, string.Empty);
+
+        var (approvers, changesRequestedBy) = await reviewsTask;
+        return new PullRequestDetails(approvers, changesRequestedBy, checksStatus, checksSummary, mergeableState, await threadsTask);
+    }
+
+    private static readonly HttpClient HttpApiClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    // Whether a review thread is resolved is only exposed by the GraphQL API, not by REST
+    private async Task<int?> GetUnresolvedThreadsAsync(string owner, string repository, int number)
+    {
+        string? token = _config?.Token;
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return null;
+        }
+
+        try
+        {
+            const string query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved}}}}}";
+            string body = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["query"] = query,
+                ["variables"] = new Dictionary<string, object> { ["owner"] = owner, ["name"] = repository, ["number"] = number }
+            });
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.github.com/graphql")
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            request.Headers.UserAgent.ParseAdd("GitHubDevOpsLink");
+
+            using var response = await HttpApiClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!document.RootElement.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("repository", out var repo)
+                || repo.ValueKind != JsonValueKind.Object)
+            {
+                _logger.LogWarning("GraphQL returned no review threads for pull request {Number} in {Owner}/{Repo}", number, owner, repository);
+                return null;
+            }
+
+            var nodes = repo.GetProperty("pullRequest").GetProperty("reviewThreads").GetProperty("nodes");
+            int unresolved = 0;
+            foreach (var node in nodes.EnumerateArray())
+            {
+                if (!node.GetProperty("isResolved").GetBoolean())
+                {
+                    unresolved++;
                 }
             }
 
-            // Order by updated date (most recent first)
-            pullRequests = pullRequests.OrderByDescending(pr => pr.UpdatedAt).ToList();
+            return unresolved;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // If authentication fails or no pull requests found, return empty list
+            _logger.LogWarning(ex, "Failed to retrieve review threads for pull request {Number} in {Owner}/{Repo}", number, owner, repository);
+            return null;
+        }
+    }
+
+    private async Task<(List<string> Approvers, List<string> ChangesRequestedBy)> GetReviewersAsync(string owner, string repository, int number)
+    {
+        try
+        {
+            var reviews = await _client.PullRequest.Review.GetAll(owner, repository, number);
+
+            // Only each reviewer's latest approval or change request counts; plain comments don't change it
+            var latest = reviews
+                .Where(r => r.User != null)
+                .Where(r => r.State.Value is PullRequestReviewState.Approved or PullRequestReviewState.ChangesRequested or PullRequestReviewState.Dismissed)
+                .GroupBy(r => r.User.Login, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderBy(r => r.Id).Last())
+                .ToList();
+
+            return (
+                latest.Where(r => r.State.Value == PullRequestReviewState.Approved).Select(r => r.User.Login).OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList(),
+                latest.Where(r => r.State.Value == PullRequestReviewState.ChangesRequested).Select(r => r.User.Login).OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to retrieve reviews for pull request {Number} in {Owner}/{Repo}", number, owner, repository);
+            return ([], []);
+        }
+    }
+
+    // Octokit's check run models throw on values it doesn't know (for example an 'enterprise' app owner), so the response is read as plain JSON
+    private async IAsyncEnumerable<(string Status, string? Conclusion)> GetCheckRunsAsync(string owner, string repository, string sha)
+    {
+        string? token = _config?.Token;
+        const int pageSize = 100;
+
+        for (int page = 1; page <= 10; page++)
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"https://api.github.com/repos/{owner}/{repository}/commits/{sha}/check-runs?per_page={pageSize}&page={page}");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            request.Headers.UserAgent.ParseAdd("GitHubDevOpsLink");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+
+            using var response = await HttpApiClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var runs = document.RootElement.GetProperty("check_runs");
+            int count = 0;
+            foreach (var run in runs.EnumerateArray())
+            {
+                count++;
+                string status = run.GetProperty("status").GetString() ?? string.Empty;
+                string? conclusion = run.TryGetProperty("conclusion", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                yield return (status, conclusion);
+            }
+
+            if (count < pageSize)
+            {
+                yield break;
+            }
+        }
+    }
+
+    private async Task<(string Status, string Summary)> GetChecksAsync(string owner, string repository, string sha)
+    {
+        int total = 0;
+        int passed = 0;
+        bool failed = false;
+        bool pending = false;
+
+        bool checkRunsLoaded = false;
+
+        try
+        {
+            await foreach (var (status, conclusion) in GetCheckRunsAsync(owner, repository, sha))
+            {
+                total++;
+                if (status != "completed")
+                {
+                    pending = true;
+                    continue;
+                }
+
+                if (conclusion is "success" or "neutral" or "skipped")
+                {
+                    passed++;
+                }
+                else
+                {
+                    failed = true;
+                }
+            }
+
+            checkRunsLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to retrieve check runs for {Sha} in {Owner}/{Repo}", sha, owner, repository);
         }
 
-        return pullRequests;
+        // Without the check runs the result would be misleading, so report the checks as unknown instead
+        if (!checkRunsLoaded)
+        {
+            return (string.Empty, string.Empty);
+        }
+
+        try
+        {
+            // Older integrations report commit statuses instead of check runs
+            var combined = await _client.Repository.Status.GetCombined(owner, repository, sha);
+            foreach (var status in combined.Statuses)
+            {
+                total++;
+                if (status.State.Value == CommitState.Success)
+                {
+                    passed++;
+                }
+                else if (status.State.Value == CommitState.Pending)
+                {
+                    pending = true;
+                }
+                else
+                {
+                    failed = true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to retrieve commit statuses for {Sha} in {Owner}/{Repo}", sha, owner, repository);
+        }
+
+        if (total == 0)
+        {
+            return (PullRequestChecksStatus.None, string.Empty);
+        }
+
+        string status2 = failed ? PullRequestChecksStatus.Failure : pending ? PullRequestChecksStatus.Pending : PullRequestChecksStatus.Success;
+        return (status2, $"{passed}/{total}");
+    }
+
+    private async Task<(string Sha, string MergeableState)> GetPullRequestHeadAsync(string owner, string repository, int number)
+    {
+        try
+        {
+            // The list endpoint doesn't compute mergeability; only fetching a single pull request does
+            var pr = await _client.PullRequest.Get(owner, repository, number);
+            return (pr.Head.Sha, pr.MergeableState?.StringValue?.ToLowerInvariant() ?? string.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to retrieve pull request {Number} in {Owner}/{Repo}", number, owner, repository);
+            return (string.Empty, string.Empty);
+        }
     }
 }

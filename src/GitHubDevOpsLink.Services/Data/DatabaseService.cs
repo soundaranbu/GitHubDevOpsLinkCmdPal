@@ -10,6 +10,44 @@ public sealed class DatabaseService : IDatabaseService
     {
         using var context = new AppDbContext();
         context.Database.EnsureCreated();
+        AddPullRequestColumnsIfMissing(context, "Topics", "Assignees", "RequestedReviewers", "Approvers", "ChangesRequestedBy", "ChecksStatus", "ChecksSummary", "MergeableState", "UnresolvedThreads");
+    }
+
+    // EnsureCreated never alters an existing database, so databases created before these columns existed are upgraded here
+    private static void AddPullRequestColumnsIfMissing(AppDbContext context, params string[] columns)
+    {
+        var connection = context.Database.GetDbConnection();
+        connection.Open();
+        try
+        {
+            bool added = false;
+            foreach (string column in columns)
+            {
+                using var check = connection.CreateCommand();
+                check.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('GitHubPullRequests') WHERE name = '{column}'";
+                if (Convert.ToInt32(check.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0)
+                {
+                    continue;
+                }
+
+                using var alter = connection.CreateCommand();
+                alter.CommandText = $"ALTER TABLE GitHubPullRequests ADD COLUMN {column} TEXT NOT NULL DEFAULT ''";
+                alter.ExecuteNonQuery();
+                added = true;
+            }
+
+            if (added)
+            {
+                // Cached rows lack the new data, so drop them to force a fresh fetch
+                using var clear = connection.CreateCommand();
+                clear.CommandText = "DELETE FROM GitHubPullRequests";
+                clear.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            connection.Close();
+        }
     }
 
     public async Task SaveGitHubRepositoriesAsync(IEnumerable<Repository> repositories, string owner)
@@ -59,6 +97,34 @@ public sealed class DatabaseService : IDatabaseService
         await context.SaveChangesAsync();
     }
 
+    public async Task DeleteGitHubRepositoriesNotFetchedSinceAsync(string owner, DateTime since)
+    {
+        await using var context = new AppDbContext();
+        var stale = await context.GitHubRepositories
+            .Where(r => r.Owner == owner && r.LastFetchedAt < since)
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            context.GitHubRepositories.RemoveRange(stale);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    public async Task DeleteAzureDevOpsPipelinesNotFetchedSinceAsync(string organization, string project, DateTime since)
+    {
+        await using var context = new AppDbContext();
+        var stale = await context.AzureDevOpsPipelines
+            .Where(p => p.Organization == organization && p.Project == project && p.LastFetchedAt < since)
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            context.AzureDevOpsPipelines.RemoveRange(stale);
+            await context.SaveChangesAsync();
+        }
+    }
+
     public async Task<List<GitHubRepositoryEntity>> GetGitHubRepositoriesAsync(string owner)
     {
         await using var context = new AppDbContext();
@@ -102,6 +168,15 @@ public sealed class DatabaseService : IDatabaseService
         await context.SaveChangesAsync();
     }
 
+    public async Task ClearAllAsync()
+    {
+        await using var context = new AppDbContext();
+        context.GitHubPullRequests.RemoveRange(await context.GitHubPullRequests.ToListAsync());
+        context.GitHubRepositories.RemoveRange(await context.GitHubRepositories.ToListAsync());
+        context.AzureDevOpsPipelines.RemoveRange(await context.AzureDevOpsPipelines.ToListAsync());
+        await context.SaveChangesAsync();
+    }
+
     public async Task UpdateRepositoryLocalPathAsync(long repositoryId, string? localPath)
     {
         await using var context = new AppDbContext();
@@ -120,7 +195,22 @@ public sealed class DatabaseService : IDatabaseService
         return repository?.LocalPath;
     }
 
-    public async Task SaveGitHubPullRequestsAsync(IEnumerable<PullRequest> pullRequests, string owner)
+    public async Task DeleteGitHubPullRequestsNotFetchedSinceAsync(string owner, DateTime since)
+    {
+        await using var context = new AppDbContext();
+        var stale = await context.GitHubPullRequests
+            .Where(pr => pr.Owner == owner && pr.LastFetchedAt < since)
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            context.GitHubPullRequests.RemoveRange(stale);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    // resetDetails clears the review, check and merge data of rows that already exist so it is loaded again
+    public async Task SaveGitHubPullRequestsAsync(IEnumerable<PullRequest> pullRequests, string owner, bool resetDetails = false)
     {
         await using var context = new AppDbContext();
 
@@ -138,6 +228,9 @@ public sealed class DatabaseService : IDatabaseService
             UpdatedAt = pr.UpdatedAt.UtcDateTime,
             IsDraft = pr.Draft,
             Owner = owner,
+            Topics = string.Join(',', pr.Base.Repository.Topics ?? []),
+            Assignees = string.Join(',', (pr.Assignees ?? []).Select(u => u.Login)),
+            RequestedReviewers = string.Join(',', (pr.RequestedReviewers ?? []).Select(u => u.Login)),
             LastFetchedAt = DateTime.UtcNow
         }).ToList();
 
@@ -156,14 +249,50 @@ public sealed class DatabaseService : IDatabaseService
                 existing.Author = entity.Author;
                 existing.UpdatedAt = entity.UpdatedAt;
                 existing.IsDraft = entity.IsDraft;
+                existing.Topics = entity.Topics;
+                existing.Assignees = entity.Assignees;
+                existing.RequestedReviewers = entity.RequestedReviewers;
                 existing.Owner = entity.Owner;
                 existing.LastFetchedAt = entity.LastFetchedAt;
+
+                if (resetDetails)
+                {
+                    existing.Approvers = string.Empty;
+                    existing.ChangesRequestedBy = string.Empty;
+                    existing.ChecksStatus = string.Empty;
+                    existing.ChecksSummary = string.Empty;
+                    existing.MergeableState = string.Empty;
+                    existing.UnresolvedThreads = string.Empty;
+                }
             }
             else
             {
                 // Add new
                 await context.GitHubPullRequests.AddAsync(entity);
             }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    public async Task UpdateGitHubPullRequestDetailsAsync(IReadOnlyDictionary<long, PullRequestDetails> details)
+    {
+        await using var context = new AppDbContext();
+
+        foreach (var (id, detail) in details)
+        {
+            var existing = await context.GitHubPullRequests.FindAsync((int)id);
+            if (existing == null)
+            {
+                continue;
+            }
+
+            existing.Approvers = string.Join(',', detail.Approvers);
+            existing.ChangesRequestedBy = string.Join(',', detail.ChangesRequestedBy);
+            existing.ChecksStatus = detail.ChecksStatus;
+            existing.ChecksSummary = detail.ChecksSummary;
+            existing.MergeableState = detail.MergeableState;
+            existing.UnresolvedThreads = detail.UnresolvedThreads?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
         }
 
         await context.SaveChangesAsync();

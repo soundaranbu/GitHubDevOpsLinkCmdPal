@@ -103,6 +103,9 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
             _connection?.Dispose();
             _connection = InitializeConnection();
 
+            // An empty cache may be loaded again with the new settings
+            PipelineSync.ResetCompleted();
+
             _logger.LogDebug("Azure DevOps configuration and connection reinitialized");
         }
         catch (Exception ex)
@@ -291,16 +294,30 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
     public async Task<List<PipelineViewModel>> GetPipelineViewModelsAsync()
     {
-        _logger.LogInformation("Getting pipeline view models");
         var viewModels = new List<PipelineViewModel>();
+
+        await StreamPipelineViewModelsAsync((viewModel, _, _) =>
+        {
+            viewModels.Add(viewModel);
+            return Task.CompletedTask;
+        });
+
+        return viewModels;
+    }
+
+    public async Task<bool> StreamPipelineViewModelsAsync(Func<PipelineViewModel, int, int, Task> onPipeline)
+    {
+        _logger.LogInformation("Getting pipeline view models");
+        int count = 0;
 
         try
         {
             var pipelines = await GetPipelinesAsync();
             _logger.LogDebug("Processing {Count} pipelines to create view models", pipelines.Count);
 
-            foreach (var pipeline in pipelines)
+            for (int index = 0; index < pipelines.Count; index++)
             {
+                var pipeline = pipelines[index];
                 string pipelineName = pipeline.Name ?? "Unknown Pipeline";
                 string path = pipeline.Path ?? "\\";
                 string queueStatus = pipeline.QueueStatus.ToString();
@@ -353,7 +370,8 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                     _logger.LogWarning(ex, "Failed to get build info for pipeline {PipelineId}", id);
                 }
 
-                viewModels.Add(
+                count++;
+                await onPipeline(
                     new PipelineViewModel
                     {
                         Name = pipelineName,
@@ -362,17 +380,19 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                         RepositoryUrl = string.IsNullOrEmpty(repositoryUrl) ? null : repositoryUrl,
                         Path = path,
                         LastBuildId = lastBuildId
-                    });
+                    },
+                    index + 1,
+                    pipelines.Count);
             }
 
-            _logger.LogInformation("Successfully created {Count} pipeline view models", viewModels.Count);
+            _logger.LogInformation("Successfully created {Count} pipeline view models", count);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to get pipeline view models");
+            return false;
         }
-
-        return viewModels;
     }
 
     public async Task<List<PipelineViewModel>> GetPipelineViewModelsByRepositoryAsync(string repositoryUrl)

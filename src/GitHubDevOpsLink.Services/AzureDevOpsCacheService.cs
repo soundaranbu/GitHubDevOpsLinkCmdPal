@@ -11,6 +11,11 @@ public sealed class AzureDevOpsCacheService(IDatabaseService databaseService) : 
         await databaseService.SaveAzureDevOpsPipelinesAsync(pipelines, organization, project);
     }
 
+    public async Task RemovePipelinesNotFetchedSinceAsync(string organization, string project, DateTime since)
+    {
+        await databaseService.DeleteAzureDevOpsPipelinesNotFetchedSinceAsync(organization, project, since);
+    }
+
     public async Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesAsync(string organization, string project)
     {
         Debug.WriteLine("Getting cached pipelines");

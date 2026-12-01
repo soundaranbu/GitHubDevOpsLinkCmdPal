@@ -14,5 +14,8 @@ public interface IAzureDevOpsService
     Task<List<Build>> GetRecentBuildsForPipelineAsync(int definitionId, int top = 5);
     Task<BuildDefinition?> GetPipelineDefinitionAsync(int definitionId);
     Task<List<PipelineViewModel>> GetPipelineViewModelsAsync();
+
+    // Reports each pipeline with the number done and in total as soon as it is ready. Returns false when the list couldn't be read.
+    Task<bool> StreamPipelineViewModelsAsync(Func<PipelineViewModel, int, int, Task> onPipeline);
     Task<List<PipelineViewModel>> GetPipelineViewModelsByRepositoryAsync(string repositoryUrl);
 }
