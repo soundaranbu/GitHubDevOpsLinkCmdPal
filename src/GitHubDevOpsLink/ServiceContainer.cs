@@ -36,24 +36,27 @@ public static class ServiceContainer
     {
         var services = new ServiceCollection();
 
-        // Configure Serilog
         ConfigureSerilog();
 
-        // Add logging
         services.AddLogging(builder =>
         {
             builder.AddSerilog(dispose: true);
         });
 
-        // Register services
         services.AddSingleton<IDatabaseService, DatabaseService>();
         services.AddSingleton<IAzureDevOpsService, AzureDevOpsService>();
         services.AddSingleton<IAzureDevOpsCacheService, AzureDevOpsCacheService>();
         services.AddSingleton<IGitHubService, GitHubService>();
         services.AddSingleton<IGitHubCacheService, GitHubCacheService>();
         services.AddSingleton<ILocalRepositoryService, LocalRepositoryService>();
+        services.AddSingleton<IRepositoryLauncher, RepositoryLauncher>();
+        services.AddSingleton<PullRequestAutoRefresh>();
+        services.AddSingleton<PullRequestNotificationWatcher>();
 
-        return services.BuildServiceProvider();
+        var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<PullRequestAutoRefresh>().Start();
+        provider.GetRequiredService<PullRequestNotificationWatcher>().Start();
+        return provider;
     }
 
     private static void ConfigureSerilog()
@@ -62,7 +65,6 @@ public static class ServiceContainer
 
         string logFilePath = Path.Combine(logsFolder, "logs.txt");
 
-        // Configure Serilog with Debug, Console, and File sinks
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .WriteTo.Debug(
@@ -76,7 +78,7 @@ public static class ServiceContainer
                 rollingInterval: RollingInterval.Day,
                 formatProvider: CultureInfo.InvariantCulture,
                 outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}",
-                retainedFileCountLimit: 7) // Keep logs for 7 days
+                retainedFileCountLimit: 7)
             .CreateLogger();
 
         Log.Information("ServiceContainer initialized with Serilog logging");

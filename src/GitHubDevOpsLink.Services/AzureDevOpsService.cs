@@ -13,10 +13,24 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
     private readonly ILogger<AzureDevOpsService> _logger;
     private VssConnection? _connection;
     private AzureDevOpsConfiguration? _config;
+    private readonly ConfigFileStore<AzureDevOpsConfiguration> _configStore;
 
     public AzureDevOpsService(ILogger<AzureDevOpsService> logger)
     {
         _logger = logger;
+        _configStore = new ConfigFileStore<AzureDevOpsConfiguration>(
+            "Azure DevOps",
+            AppDataPathManager.GetAzureDevOpsConfigPath,
+            AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration,
+            c => c.Token,
+            (c, token) => new AzureDevOpsConfiguration
+            {
+                Organization = c.Organization,
+                Project = c.Project,
+                Token = token,
+                Paths = c.Paths
+            },
+            logger);
         _config = LoadConfiguration();
         _connection = InitializeConnection();
         _logger.LogDebug("AzureDevOpsService initialized");
@@ -24,84 +38,48 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
     public AzureDevOpsConfiguration? Configuration => _config;
 
-    private AzureDevOpsConfiguration? LoadConfiguration()
-    {
-        try
-        {
-            string configPath = AppDataPathManager.GetAzureDevOpsConfigPath();
-            _logger.LogInformation("Loading Azure DevOps configuration from: {ConfigPath}", configPath);
-
-            if (File.Exists(configPath))
-            {
-                string json = File.ReadAllText(configPath);
-                var config = JsonSerializer.Deserialize(json, AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration);
-
-                if (config != null)
-                {
-                    _logger.LogInformation("Azure DevOps configuration loaded - Organization: {Organization}, Project: {Project}, Paths: {PathCount}",
-                        config.Organization, config.Project, config.Paths?.Length ?? 0);
-                    return config;
-                }
-
-                _logger.LogWarning("Azure DevOps configuration file exists but deserialization returned null");
-            }
-            else
-            {
-                _logger.LogWarning("Azure DevOps configuration file not found at: {ConfigPath}", configPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load Azure DevOps configuration");
-        }
-
-        return null;
-    }
+    private AzureDevOpsConfiguration? LoadConfiguration() => _configStore.Load();
 
     public void SaveConfig(
         string organization,
-        string project,
+        string projects,
         string token)
     {
-        _logger.LogInformation("Saving Azure DevOps configuration - Organization: {Organization}, Project: {Project}", organization, project);
+        _logger.LogInformation("Saving Azure DevOps configuration - Organization: {Organization}, Projects: {Projects}", organization, projects);
         SaveConfig(
             organization,
-            project,
+            projects,
             token,
             null);
     }
 
     public void SaveConfig(
         string organization,
-        string project,
+        string projects,
         string token,
         string[]? paths)
     {
-        _logger.LogInformation("Saving Azure DevOps configuration - Organization: {Organization}, Project: {Project}, Paths: {PathCount}",
-            organization, project, paths?.Length ?? 0);
+        _logger.LogInformation("Saving Azure DevOps configuration - Organization: {Organization}, Projects: {Projects}, Paths: {PathCount}",
+            organization, projects, paths?.Length ?? 0);
 
         try
         {
-            string configPath = AppDataPathManager.GetAzureDevOpsConfigPath();
-
-            var config = new AzureDevOpsConfiguration
+            _configStore.Save(new AzureDevOpsConfiguration
             {
                 Organization = organization,
-                Project = project,
+                Project = string.Join(",", AzureDevOpsConfiguration.ParseProjects(projects)),
                 Token = token,
                 Paths = paths
-            };
+            });
 
-            string json = JsonSerializer.Serialize(config, AzureDevOpsJsonContext.Default.AzureDevOpsConfiguration);
+            _logger.LogInformation("Azure DevOps configuration saved successfully to {ConfigPath}", AppDataPathManager.GetAzureDevOpsConfigPath());
 
-            File.WriteAllText(configPath, json);
-
-            _logger.LogInformation("Azure DevOps configuration saved successfully to {ConfigPath}", configPath);
-
-            // Reload configuration and reinitialize connection
             _config = LoadConfiguration();
             _connection?.Dispose();
             _connection = InitializeConnection();
+
+            // An empty cache may be loaded again with the new settings
+            PipelineSync.ResetCompleted();
 
             _logger.LogDebug("Azure DevOps configuration and connection reinitialized");
         }
@@ -144,7 +122,7 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
         bool isConfigured = _config != null &&
                !string.IsNullOrEmpty(_config.Organization) &&
-               !string.IsNullOrEmpty(_config.Project) &&
+               _config.ProjectNames.Length > 0 &&
                !string.IsNullOrEmpty(_config.Token);
 
         _logger.LogDebug("Azure DevOps configuration check result: {IsConfigured}", isConfigured);
@@ -163,7 +141,6 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                 return false;
             }
 
-            // Try to connect and get a client to validate the connection
             var buildClient = await _connection.GetClientAsync<BuildHttpClient>();
             bool isValid = buildClient != null;
 
@@ -177,30 +154,35 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
         }
     }
 
-    public async Task<List<BuildDefinitionReference>> GetPipelinesAsync()
+    public async Task<List<BuildDefinitionReference>> GetPipelinesAsync(string project)
     {
-        _logger.LogInformation("Getting Azure DevOps pipelines");
+        var (_, pipelines) = await TryGetPipelinesAsync(project);
+        return pipelines;
+    }
+
+    // Succeeded is false when the pipelines of the project couldn't be read, which an empty list alone can't tell
+    private async Task<(bool Succeeded, List<BuildDefinitionReference> Pipelines)> TryGetPipelinesAsync(string project)
+    {
+        _logger.LogInformation("Getting Azure DevOps pipelines of project {Project}", project);
         var pipelines = new List<BuildDefinitionReference>();
 
         try
         {
-            if (_connection == null || _config == null || string.IsNullOrEmpty(_config.Project))
+            if (_connection == null || _config == null || string.IsNullOrEmpty(project))
             {
                 _logger.LogWarning("Cannot get pipelines - Connection is null or project is not set");
-                return pipelines;
+                return (false, pipelines);
             }
 
             var buildClient = await _connection.GetClientAsync<BuildHttpClient>();
-            var definitions = await buildClient.GetDefinitionsAsync(_config.Project);
+            var definitions = await buildClient.GetDefinitionsAsync(project);
 
-            _logger.LogDebug("Retrieved {Count} pipeline definitions from Azure DevOps", definitions.Count);
+            _logger.LogDebug("Retrieved {Count} pipeline definitions from project {Project}", definitions.Count, project);
 
-            // Filter by configured paths if any
             if (_config.Paths is { Length: > 0 })
             {
                 _logger.LogDebug("Filtering pipelines by {PathCount} configured paths", _config.Paths.Length);
 
-                // Filter pipelines that match any of the configured paths
                 var filteredDefinitions = definitions.Where(d =>
                 {
                     string pipelinePath = d.Path ?? "\\";
@@ -220,27 +202,27 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
             }
             else
             {
-                // No path filter, return all pipelines
                 pipelines.AddRange(definitions);
                 _logger.LogInformation("No path filter configured, returning all {Count} pipelines", pipelines.Count);
             }
+
+            return (true, pipelines);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to get Azure DevOps pipelines");
+            _logger.LogError(ex, "Failed to get Azure DevOps pipelines of project {Project}", project);
+            return (false, pipelines);
         }
-
-        return pipelines;
     }
 
-    public async Task<List<Build>> GetRecentBuildsForPipelineAsync(int definitionId, int top = 5)
+    public async Task<List<Build>> GetRecentBuildsForPipelineAsync(string project, int definitionId, int top = 5)
     {
-        _logger.LogDebug("Getting recent builds for pipeline {DefinitionId}, top {Top}", definitionId, top);
+        _logger.LogDebug("Getting recent builds for pipeline {DefinitionId} in {Project}, top {Top}", definitionId, project, top);
         var builds = new List<Build>();
 
         try
         {
-            if (_connection == null || _config == null || string.IsNullOrEmpty(_config.Project))
+            if (_connection == null || string.IsNullOrEmpty(project))
             {
                 _logger.LogWarning("Cannot get recent builds - Connection is null or project is not set");
                 return builds;
@@ -248,7 +230,7 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
             var buildClient = await _connection.GetClientAsync<BuildHttpClient>();
             var recentBuilds = await buildClient.GetBuildsAsync(
-                _config.Project,
+                project,
                 [definitionId],
                 top: top);
 
@@ -264,20 +246,20 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
         return builds;
     }
 
-    public async Task<BuildDefinition?> GetPipelineDefinitionAsync(int definitionId)
+    public async Task<BuildDefinition?> GetPipelineDefinitionAsync(string project, int definitionId)
     {
-        _logger.LogDebug("Getting pipeline definition for {DefinitionId}", definitionId);
+        _logger.LogDebug("Getting pipeline definition for {DefinitionId} in {Project}", definitionId, project);
 
         try
         {
-            if (_connection == null || _config == null || string.IsNullOrEmpty(_config.Project))
+            if (_connection == null || string.IsNullOrEmpty(project))
             {
                 _logger.LogWarning("Cannot get pipeline definition - Connection is null or project is not set");
                 return null;
             }
 
             var buildClient = await _connection.GetClientAsync<BuildHttpClient>();
-            var definition = await buildClient.GetDefinitionAsync(_config.Project, definitionId);
+            var definition = await buildClient.GetDefinitionAsync(project, definitionId);
 
             _logger.LogDebug("Successfully retrieved pipeline definition for {DefinitionId}", definitionId);
             return definition;
@@ -291,27 +273,49 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
     public async Task<List<PipelineViewModel>> GetPipelineViewModelsAsync()
     {
-        _logger.LogInformation("Getting pipeline view models");
         var viewModels = new List<PipelineViewModel>();
+
+        await StreamPipelineViewModelsAsync((viewModel, _, _) =>
+        {
+            viewModels.Add(viewModel);
+            return Task.CompletedTask;
+        });
+
+        return viewModels;
+    }
+
+    public async Task<bool> StreamPipelineViewModelsAsync(Func<PipelineViewModel, int, int, Task> onPipeline)
+    {
+        _logger.LogInformation("Getting pipeline view models");
+        bool complete = true;
+        int count = 0;
 
         try
         {
-            var pipelines = await GetPipelinesAsync();
+            // All definitions are listed first so the progress can show the total over every project
+            var pipelines = new List<(string Project, BuildDefinitionReference Definition)>();
+            foreach (string project in _config?.ProjectNames ?? [])
+            {
+                var (succeeded, definitions) = await TryGetPipelinesAsync(project);
+                complete &= succeeded;
+                pipelines.AddRange(definitions.Select(definition => (project, definition)));
+            }
+
             _logger.LogDebug("Processing {Count} pipelines to create view models", pipelines.Count);
 
-            foreach (var pipeline in pipelines)
+            for (int index = 0; index < pipelines.Count; index++)
             {
+                var (project, pipeline) = pipelines[index];
                 string pipelineName = pipeline.Name ?? "Unknown Pipeline";
                 string path = pipeline.Path ?? "\\";
                 string queueStatus = pipeline.QueueStatus.ToString();
                 int id = pipeline.Id;
                 int? lastBuildId = null;
 
-                // Get repository URL if available
                 string repositoryUrl = string.Empty;
                 try
                 {
-                    var definition = await GetPipelineDefinitionAsync(id);
+                    var definition = await GetPipelineDefinitionAsync(project, id);
 
                     if (definition?.Repository != null)
                     {
@@ -329,12 +333,11 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                     _logger.LogWarning(ex, "Failed to get repository info for pipeline {PipelineId}", id);
                 }
 
-                // Get the latest build info if available
                 string subtitle = $"ID: {id} | Status: {queueStatus}";
 
                 try
                 {
-                    var recentBuilds = await GetRecentBuildsForPipelineAsync(id, 1);
+                    var recentBuilds = await GetRecentBuildsForPipelineAsync(project, id, 1);
 
                     if (recentBuilds.Count > 0)
                     {
@@ -353,26 +356,30 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
                     _logger.LogWarning(ex, "Failed to get build info for pipeline {PipelineId}", id);
                 }
 
-                viewModels.Add(
+                count++;
+                await onPipeline(
                     new PipelineViewModel
                     {
                         Name = pipelineName,
                         Subtitle = subtitle,
+                        Project = project,
                         Id = id,
                         RepositoryUrl = string.IsNullOrEmpty(repositoryUrl) ? null : repositoryUrl,
                         Path = path,
                         LastBuildId = lastBuildId
-                    });
+                    },
+                    index + 1,
+                    pipelines.Count);
             }
 
-            _logger.LogInformation("Successfully created {Count} pipeline view models", viewModels.Count);
+            _logger.LogInformation("Successfully created {Count} pipeline view models", count);
+            return complete;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to get pipeline view models");
+            return false;
         }
-
-        return viewModels;
     }
 
     public async Task<List<PipelineViewModel>> GetPipelineViewModelsByRepositoryAsync(string repositoryUrl)
@@ -381,11 +388,9 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
 
         var allPipelines = await GetPipelineViewModelsAsync();
 
-        // Normalize the repository URL for comparison (remove .git suffix, trailing slashes, etc.)
         string normalizedRepoUrl = NormalizeRepositoryUrl(repositoryUrl);
         _logger.LogDebug("Normalized repository URL: {NormalizedUrl}", normalizedRepoUrl);
 
-        // Filter pipelines that match the repository URL
         var matchingPipelines = allPipelines
                                 .Where(p => !string.IsNullOrEmpty(p.RepositoryUrl) &&
                                             NormalizeRepositoryUrl(p.RepositoryUrl)
@@ -403,15 +408,12 @@ public sealed class AzureDevOpsService : IAzureDevOpsService, IDisposable
             return string.Empty;
         }
 
-        // Remove trailing .git suffix
         string normalized = url.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
             ? url.Substring(0, url.Length - 4)
             : url;
 
-        // Remove trailing slashes
         normalized = normalized.TrimEnd('/');
 
-        // Convert to lowercase for case-insensitive comparison
         return normalized.ToLowerInvariant();
     }
 

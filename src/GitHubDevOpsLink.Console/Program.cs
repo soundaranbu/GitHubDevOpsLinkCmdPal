@@ -4,10 +4,8 @@ using GitHubDevOpsLink.Services.Data;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 
-// Configure Serilog
 ConfigureSerilog();
 
-// Build service provider
 var services = new ServiceCollection();
 services.AddLogging(builder => builder.AddSerilog(dispose: true));
 services.AddSingleton<IDatabaseService, DatabaseService>();
@@ -16,30 +14,14 @@ services.AddSingleton<IAzureDevOpsCacheService, AzureDevOpsCacheService>();
 services.AddSingleton<IGitHubService, GitHubService>();
 services.AddSingleton<IGitHubCacheService, GitHubCacheService>();
 services.AddSingleton<ILocalRepositoryService, LocalRepositoryService>();
+services.AddSingleton<IRepositoryLauncher, RepositoryLauncher>();
 
 var serviceProvider = services.BuildServiceProvider();
 
-var azureDevOpsService = serviceProvider.GetRequiredService<IAzureDevOpsService>();
-var azureDevOpsCacheService = serviceProvider.GetRequiredService<IAzureDevOpsCacheService>();
 var githubService = serviceProvider.GetRequiredService<IGitHubService>();
-
 
 await githubService.IsAuthenticatedAsync();
 await githubService.GetRepositoriesAsync();
-//await DevOps();
-
-async Task DevOps()
-{
-    var devOpsViewModels = await azureDevOpsService.GetPipelineViewModelsAsync();
-
-    await azureDevOpsCacheService.SavePipelinesAsync(devOpsViewModels, "test-org", "test-project");
-
-    Console.WriteLine("Azure DevOps Pipelines:");
-    foreach (var pipeline in devOpsViewModels)
-    {
-        Console.WriteLine($"- {pipeline.Name} (ID: {pipeline.Id})");
-    }
-}
 
 static void ConfigureSerilog()
 {

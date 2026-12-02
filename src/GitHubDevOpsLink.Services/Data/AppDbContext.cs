@@ -31,7 +31,6 @@ public class AppDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        // Configure GitHubRepositoryEntity
         modelBuilder.Entity<GitHubRepositoryEntity>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -44,7 +43,6 @@ public class AppDbContext : DbContext
             entity.Property(e => e.LocalPath).IsRequired(false);
         });
 
-        // Configure GitHubPullRequestEntity
         modelBuilder.Entity<GitHubPullRequestEntity>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -59,10 +57,9 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.LastFetchedAt);
         });
 
-        // Configure AzureDevOpsPipelineEntity
         modelBuilder.Entity<AzureDevOpsPipelineEntity>(entity =>
         {
-            entity.HasKey(e => e.Id);
+            entity.HasKey(e => new { e.Organization, e.Project, e.Id });
             entity.Property(e => e.Name).IsRequired();
             entity.Property(e => e.Organization).IsRequired();
             entity.Property(e => e.Project).IsRequired();

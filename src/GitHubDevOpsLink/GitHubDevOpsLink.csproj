@@ -1,17 +1,18 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
 		<RootNamespace>GitHubDevOpsLink</RootNamespace>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 
 		<WindowsSdkPackageVersion>10.0.26100.68-preview</WindowsSdkPackageVersion>
-		<TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+		<TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
 		<TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
 		<SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
 		<RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
 		<PublishProfile>win-$(Platform).pubxml</PublishProfile>
 		<!--<WindowsPackageType>None</WindowsPackageType>-->
 		<EnableMsixTooling>true</EnableMsixTooling>
+		<GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
 		<Nullable>enable</Nullable>
 	</PropertyGroup>
 
@@ -41,6 +42,11 @@
 		<PackageReference Include="Microsoft.CommandPalette.Extensions" />
 		<PackageReference Include="Microsoft.Windows.CsWinRT" />
 		<PackageReference Include="Shmuelie.WinRTServer" />
+		<PackageReference Include="Serilog" />
+		<PackageReference Include="Serilog.Extensions.Logging" />
+		<PackageReference Include="Serilog.Sinks.Console" />
+		<PackageReference Include="Serilog.Sinks.Debug" />
+		<PackageReference Include="Serilog.Sinks.File" />
 
 		<!-- Needed to enable building an MSIX package -->
 		<PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX">
@@ -69,6 +75,8 @@
 		<CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
 		<!-- Suppress DynamicallyAccessedMemberTypes.PublicParameterlessConstructor in fallback code path of Windows SDK projection -->
 		<WarningsNotAsErrors>IL2081;$(WarningsNotAsErrors)</WarningsNotAsErrors>
+		<!-- The extension is a COM server registered through the manifest, so the Command Palette winmd has no implementation file to point at -->
+		<NoWarn>$(NoWarn);APPX1707</NoWarn>
 
 		<!-- When publishing trimmed, make sure to treat trimming warnings as build errors -->
 		<ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>

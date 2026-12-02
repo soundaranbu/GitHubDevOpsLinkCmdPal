@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using GitHubDevOpsLink.Services.Data;
 using GitHubDevOpsLink.Services.Models;
 
@@ -6,30 +5,34 @@ namespace GitHubDevOpsLink.Services;
 
 public sealed class AzureDevOpsCacheService(IDatabaseService databaseService) : IAzureDevOpsCacheService
 {
-    public async Task SavePipelinesAsync(IEnumerable<PipelineViewModel> pipelines, string organization, string project)
+    public async Task SavePipelinesAsync(IEnumerable<PipelineViewModel> pipelines, string organization)
     {
-        await databaseService.SaveAzureDevOpsPipelinesAsync(pipelines, organization, project);
+        await databaseService.SaveAzureDevOpsPipelinesAsync(pipelines, organization);
     }
 
-    public async Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesAsync(string organization, string project)
+    public async Task RemovePipelinesNotFetchedSinceAsync(string organization, IReadOnlyCollection<string> projects, DateTime since)
     {
-        Debug.WriteLine("Getting cached pipelines");
-        return await databaseService.GetAzureDevOpsPipelinesAsync(organization, project);
+        await databaseService.DeleteAzureDevOpsPipelinesNotFetchedSinceAsync(organization, projects, since);
     }
 
-    public async Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesByRepositoryAsync(string repositoryUrl)
+    public async Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesAsync(string organization, IReadOnlyCollection<string> projects)
     {
-        return await databaseService.GetAzureDevOpsPipelinesByRepositoryAsync(repositoryUrl);
+        return await databaseService.GetAzureDevOpsPipelinesAsync(organization, projects);
     }
 
-    public async Task<DateTime?> GetLastFetchTimeAsync(string organization, string project)
+    public async Task<List<AzureDevOpsPipelineEntity>> GetCachedPipelinesByRepositoryAsync(string organization, IReadOnlyCollection<string> projects, string repositoryUrl)
     {
-        return await databaseService.GetLastAzureDevOpsPipelineFetchTimeAsync(organization, project);
+        return await databaseService.GetAzureDevOpsPipelinesByRepositoryAsync(organization, projects, repositoryUrl);
     }
 
-    public async Task ClearCacheAsync(string organization, string project)
+    public async Task<DateTime?> GetLastFetchTimeAsync(string organization, IReadOnlyCollection<string> projects)
     {
-        await databaseService.ClearAzureDevOpsPipelinesAsync(organization, project);
+        return await databaseService.GetLastAzureDevOpsPipelineFetchTimeAsync(organization, projects);
+    }
+
+    public async Task ClearCacheAsync(string organization, IReadOnlyCollection<string> projects)
+    {
+        await databaseService.ClearAzureDevOpsPipelinesAsync(organization, projects);
     }
 
     public PipelineViewModel ConvertToViewModel(AzureDevOpsPipelineEntity entity)
@@ -39,6 +42,7 @@ public sealed class AzureDevOpsCacheService(IDatabaseService databaseService) : 
             Id = entity.Id,
             Name = entity.Name,
             Subtitle = $"ID: {entity.Id}",
+            Project = entity.Project,
             Path = entity.Path,
             RepositoryUrl = entity.RepositoryUrl,
             LastBuildId = entity.LastBuildId

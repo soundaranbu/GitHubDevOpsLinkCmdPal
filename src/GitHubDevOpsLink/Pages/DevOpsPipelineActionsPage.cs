@@ -9,16 +9,13 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
 {
     private readonly PipelineViewModel _pipeline;
     private readonly string _organization;
-    private readonly string _project;
 
     public DevOpsPipelineActionsPage(
         PipelineViewModel pipeline,
-        string organization,
-        string project)
+        string organization)
     {
         _pipeline = pipeline;
         _organization = organization;
-        _project = project;
 
         Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
         Title = pipeline.Name;
@@ -29,10 +26,8 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
     {
         var items = new List<IListItem>();
 
-        // Build the pipeline URL
-        string pipelineUrl = $"https://dev.azure.com/{_organization}/{_project}/_build?definitionId={_pipeline.Id}";
+        string pipelineUrl = $"https://dev.azure.com/{Uri.EscapeDataString(_organization)}/{Uri.EscapeDataString(_pipeline.Project)}/_build?definitionId={_pipeline.Id}";
 
-        // Add pipeline link
         items.Add(
             new ListItem(new OpenUrlCommand(pipelineUrl))
             {
@@ -40,7 +35,6 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
                 Subtitle = "View pipeline definition in Azure DevOps"
             });
 
-        // Add repository link if available
         if (!string.IsNullOrEmpty(_pipeline.RepositoryUrl))
         {
             items.Add(
@@ -51,10 +45,9 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
                 });
         }
 
-        // Add last run link if available
         if (_pipeline.LastBuildId.HasValue)
         {
-            string lastRunUrl = $"https://dev.azure.com/{_organization}/{_project}/_build/results?buildId={_pipeline.LastBuildId.Value}";
+            string lastRunUrl = $"https://dev.azure.com/{Uri.EscapeDataString(_organization)}/{Uri.EscapeDataString(_pipeline.Project)}/_build/results?buildId={_pipeline.LastBuildId.Value}";
             items.Add(
                 new ListItem(new OpenUrlCommand(lastRunUrl))
                 {
@@ -63,7 +56,6 @@ internal sealed partial class DevOpsPipelineActionsPage : ListPage
                 });
         }
 
-        // Add pipeline info
         items.Add(
             new ListItem(new NoOpCommand())
             {

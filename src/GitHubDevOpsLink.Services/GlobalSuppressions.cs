@@ -7,3 +7,6 @@ using System.Diagnostics.CodeAnalysis;
 
 [assembly: SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "Not applicable")]
 [assembly: SuppressMessage("Performance", "CA1848:Use the LoggerMessage delegates", Justification = "Not applicable")]
+
+// The extension only runs on Windows (DPAPI is used to protect the stored tokens)
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]

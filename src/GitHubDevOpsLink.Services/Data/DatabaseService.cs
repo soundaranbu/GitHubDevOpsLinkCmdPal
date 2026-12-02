@@ -10,6 +10,77 @@ public sealed class DatabaseService : IDatabaseService
     {
         using var context = new AppDbContext();
         context.Database.EnsureCreated();
+        AddPullRequestColumnsIfMissing(context, "Topics", "Assignees", "RequestedReviewers", "Approvers", "ChangesRequestedBy", "ChecksStatus", "ChecksSummary", "MergeableState", "UnresolvedThreads");
+        RecreatePipelinesTableIfKeyChanged(context);
+    }
+
+    // Pipelines used to be keyed by id alone, but ids can repeat across projects. The table is only a cache, so it is recreated with the new key.
+    private static void RecreatePipelinesTableIfKeyChanged(AppDbContext context)
+    {
+        var connection = context.Database.GetDbConnection();
+        connection.Open();
+        try
+        {
+            using var check = connection.CreateCommand();
+            check.CommandText = "SELECT COUNT(*) FROM pragma_table_info('AzureDevOpsPipelines') WHERE pk > 0";
+            if (Convert.ToInt32(check.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 3)
+            {
+                return;
+            }
+
+            var statements = new List<string> { "DROP TABLE IF EXISTS AzureDevOpsPipelines" };
+            statements.AddRange(context.Database.GenerateCreateScript()
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(statement => statement.Contains("\"AzureDevOpsPipelines\"", StringComparison.Ordinal)));
+
+            foreach (string statement in statements)
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = statement;
+                command.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            connection.Close();
+        }
+    }
+
+    // EnsureCreated never alters an existing database, so databases created before these columns existed are upgraded here
+    private static void AddPullRequestColumnsIfMissing(AppDbContext context, params string[] columns)
+    {
+        var connection = context.Database.GetDbConnection();
+        connection.Open();
+        try
+        {
+            bool added = false;
+            foreach (string column in columns)
+            {
+                using var check = connection.CreateCommand();
+                check.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('GitHubPullRequests') WHERE name = '{column}'";
+                if (Convert.ToInt32(check.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0)
+                {
+                    continue;
+                }
+
+                using var alter = connection.CreateCommand();
+                alter.CommandText = $"ALTER TABLE GitHubPullRequests ADD COLUMN {column} TEXT NOT NULL DEFAULT ''";
+                alter.ExecuteNonQuery();
+                added = true;
+            }
+
+            if (added)
+            {
+                // Cached rows lack the new data, so drop them to force a fresh fetch
+                using var clear = connection.CreateCommand();
+                clear.CommandText = "DELETE FROM GitHubPullRequests";
+                clear.ExecuteNonQuery();
+            }
+        }
+        finally
+        {
+            connection.Close();
+        }
     }
 
     public async Task SaveGitHubRepositoriesAsync(IEnumerable<Repository> repositories, string owner)
@@ -37,7 +108,6 @@ public sealed class DatabaseService : IDatabaseService
             var existing = await context.GitHubRepositories.FindAsync(entity.Id);
             if (existing != null)
             {
-                // Update existing
                 existing.Name = entity.Name;
                 existing.FullName = entity.FullName;
                 existing.Description = entity.Description;
@@ -51,12 +121,40 @@ public sealed class DatabaseService : IDatabaseService
             }
             else
             {
-                // Add new
                 await context.GitHubRepositories.AddAsync(entity);
             }
         }
 
         await context.SaveChangesAsync();
+    }
+
+    public async Task DeleteGitHubRepositoriesNotFetchedSinceAsync(string owner, DateTime since)
+    {
+        await using var context = new AppDbContext();
+        var stale = await context.GitHubRepositories
+            .Where(r => r.Owner == owner && r.LastFetchedAt < since)
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            context.GitHubRepositories.RemoveRange(stale);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    public async Task DeleteAzureDevOpsPipelinesNotFetchedSinceAsync(string organization, IReadOnlyCollection<string> projects, DateTime since)
+    {
+        await using var context = new AppDbContext();
+        var projectNames = projects.ToArray();
+        var stale = await context.AzureDevOpsPipelines
+            .Where(p => p.Organization == organization && projectNames.Contains(p.Project) && p.LastFetchedAt < since)
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            context.AzureDevOpsPipelines.RemoveRange(stale);
+            await context.SaveChangesAsync();
+        }
     }
 
     public async Task<List<GitHubRepositoryEntity>> GetGitHubRepositoriesAsync(string owner)
@@ -102,6 +200,15 @@ public sealed class DatabaseService : IDatabaseService
         await context.SaveChangesAsync();
     }
 
+    public async Task ClearAllAsync()
+    {
+        await using var context = new AppDbContext();
+        context.GitHubPullRequests.RemoveRange(await context.GitHubPullRequests.ToListAsync());
+        context.GitHubRepositories.RemoveRange(await context.GitHubRepositories.ToListAsync());
+        context.AzureDevOpsPipelines.RemoveRange(await context.AzureDevOpsPipelines.ToListAsync());
+        await context.SaveChangesAsync();
+    }
+
     public async Task UpdateRepositoryLocalPathAsync(long repositoryId, string? localPath)
     {
         await using var context = new AppDbContext();
@@ -120,7 +227,33 @@ public sealed class DatabaseService : IDatabaseService
         return repository?.LocalPath;
     }
 
-    public async Task SaveGitHubPullRequestsAsync(IEnumerable<PullRequest> pullRequests, string owner)
+    public async Task DeleteGitHubPullRequestAsync(long pullRequestId)
+    {
+        await using var context = new AppDbContext();
+        var existing = await context.GitHubPullRequests.FindAsync((int)pullRequestId);
+        if (existing != null)
+        {
+            context.GitHubPullRequests.Remove(existing);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    public async Task DeleteGitHubPullRequestsNotFetchedSinceAsync(string owner, DateTime since)
+    {
+        await using var context = new AppDbContext();
+        var stale = await context.GitHubPullRequests
+            .Where(pr => pr.Owner == owner && pr.LastFetchedAt < since)
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            context.GitHubPullRequests.RemoveRange(stale);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    // resetDetails clears the review, check and merge data of rows that already exist so it is loaded again
+    public async Task SaveGitHubPullRequestsAsync(IEnumerable<PullRequest> pullRequests, string owner, bool resetDetails = false)
     {
         await using var context = new AppDbContext();
 
@@ -138,6 +271,9 @@ public sealed class DatabaseService : IDatabaseService
             UpdatedAt = pr.UpdatedAt.UtcDateTime,
             IsDraft = pr.Draft,
             Owner = owner,
+            Topics = string.Join(',', pr.Base.Repository.Topics ?? []),
+            Assignees = string.Join(',', (pr.Assignees ?? []).Select(u => u.Login)),
+            RequestedReviewers = string.Join(',', (pr.RequestedReviewers ?? []).Select(u => u.Login)),
             LastFetchedAt = DateTime.UtcNow
         }).ToList();
 
@@ -146,7 +282,6 @@ public sealed class DatabaseService : IDatabaseService
             var existing = await context.GitHubPullRequests.FindAsync(entity.Id);
             if (existing != null)
             {
-                // Update existing
                 existing.Number = entity.Number;
                 existing.Title = entity.Title;
                 existing.HtmlUrl = entity.HtmlUrl;
@@ -156,14 +291,49 @@ public sealed class DatabaseService : IDatabaseService
                 existing.Author = entity.Author;
                 existing.UpdatedAt = entity.UpdatedAt;
                 existing.IsDraft = entity.IsDraft;
+                existing.Topics = entity.Topics;
+                existing.Assignees = entity.Assignees;
+                existing.RequestedReviewers = entity.RequestedReviewers;
                 existing.Owner = entity.Owner;
                 existing.LastFetchedAt = entity.LastFetchedAt;
+
+                if (resetDetails)
+                {
+                    existing.Approvers = string.Empty;
+                    existing.ChangesRequestedBy = string.Empty;
+                    existing.ChecksStatus = string.Empty;
+                    existing.ChecksSummary = string.Empty;
+                    existing.MergeableState = string.Empty;
+                    existing.UnresolvedThreads = string.Empty;
+                }
             }
             else
             {
-                // Add new
                 await context.GitHubPullRequests.AddAsync(entity);
             }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    public async Task UpdateGitHubPullRequestDetailsAsync(IReadOnlyDictionary<long, PullRequestDetails> details)
+    {
+        await using var context = new AppDbContext();
+
+        foreach (var (id, detail) in details)
+        {
+            var existing = await context.GitHubPullRequests.FindAsync((int)id);
+            if (existing == null)
+            {
+                continue;
+            }
+
+            existing.Approvers = string.Join(',', detail.Approvers);
+            existing.ChangesRequestedBy = string.Join(',', detail.ChangesRequestedBy);
+            existing.ChecksStatus = detail.ChecksStatus;
+            existing.ChecksSummary = detail.ChecksSummary;
+            existing.MergeableState = detail.MergeableState;
+            existing.UnresolvedThreads = detail.UnresolvedThreads?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
         }
 
         await context.SaveChangesAsync();
@@ -204,70 +374,64 @@ public sealed class DatabaseService : IDatabaseService
         await context.SaveChangesAsync();
     }
 
-    public async Task SaveAzureDevOpsPipelinesAsync(IEnumerable<PipelineViewModel> pipelines, string organization, string project)
+    public async Task SaveAzureDevOpsPipelinesAsync(IEnumerable<PipelineViewModel> pipelines, string organization)
     {
         await using var context = new AppDbContext();
+        var fetchedAt = DateTime.UtcNow;
 
-        var entities = pipelines.Select(pipeline => new AzureDevOpsPipelineEntity
+        foreach (var pipeline in pipelines)
         {
-            Id = pipeline.Id,
-            Name = pipeline.Name,
-            Path = pipeline.Path,
-            RepositoryUrl = pipeline.RepositoryUrl,
-            Organization = organization,
-            Project = project,
-            LastBuildId = pipeline.LastBuildId,
-            LastFetchedAt = DateTime.UtcNow
-        }).ToList();
-
-        foreach (var entity in entities)
-        {
-            var existing = await context.AzureDevOpsPipelines.FindAsync(entity.Id);
+            var existing = await context.AzureDevOpsPipelines.FindAsync(organization, pipeline.Project, pipeline.Id);
             if (existing != null)
             {
-                // Update existing
-                existing.Name = entity.Name;
-                existing.Path = entity.Path;
-                existing.RepositoryUrl = entity.RepositoryUrl;
-                existing.Organization = entity.Organization;
-                existing.Project = entity.Project;
-                existing.LastBuildId = entity.LastBuildId;
-                existing.LastFetchedAt = entity.LastFetchedAt;
+                existing.Name = pipeline.Name;
+                existing.Path = pipeline.Path;
+                existing.RepositoryUrl = pipeline.RepositoryUrl;
+                existing.LastBuildId = pipeline.LastBuildId;
+                existing.LastFetchedAt = fetchedAt;
             }
             else
             {
-                // Add new
-                await context.AzureDevOpsPipelines.AddAsync(entity);
+                await context.AzureDevOpsPipelines.AddAsync(new AzureDevOpsPipelineEntity
+                {
+                    Id = pipeline.Id,
+                    Name = pipeline.Name,
+                    Path = pipeline.Path,
+                    RepositoryUrl = pipeline.RepositoryUrl,
+                    Organization = organization,
+                    Project = pipeline.Project,
+                    LastBuildId = pipeline.LastBuildId,
+                    LastFetchedAt = fetchedAt
+                });
             }
         }
 
         await context.SaveChangesAsync();
     }
 
-    public async Task<List<AzureDevOpsPipelineEntity>> GetAzureDevOpsPipelinesAsync(string organization, string project)
+    public async Task<List<AzureDevOpsPipelineEntity>> GetAzureDevOpsPipelinesAsync(string organization, IReadOnlyCollection<string> projects)
     {
         await using var context = new AppDbContext();
-        var orgParam = organization;
-        var projParam = project;
+        var projectNames = projects.ToArray();
         return await context.AzureDevOpsPipelines
-            .Where(p => p.Organization == orgParam && p.Project == projParam)
+            .Where(p => p.Organization == organization && projectNames.Contains(p.Project))
             .OrderBy(p => p.Name)
             .ToListAsync();
     }
 
-    public async Task<List<AzureDevOpsPipelineEntity>> GetAzureDevOpsPipelinesByRepositoryAsync(string repositoryUrl)
+    public async Task<List<AzureDevOpsPipelineEntity>> GetAzureDevOpsPipelinesByRepositoryAsync(string organization, IReadOnlyCollection<string> projects, string repositoryUrl)
     {
         await using var context = new AppDbContext();
-        
-        // Normalize the repository URL for comparison
+        var projectNames = projects.ToArray();
+
         string normalizedRepoUrl = NormalizeRepositoryUrl(repositoryUrl);
 
-        // First get all pipelines from database
         var allPipelines = await context.AzureDevOpsPipelines
+            .Where(p => p.Organization == organization && projectNames.Contains(p.Project))
             .Where(p => p.RepositoryUrl != null && p.RepositoryUrl != string.Empty)
             .ToListAsync();
 
-        // Then filter on client-side with normalized URLs
+        // The normalization can't be translated to SQL
         return allPipelines
             .Where(p => NormalizeRepositoryUrl(p.RepositoryUrl!)
                 .Equals(normalizedRepoUrl, StringComparison.OrdinalIgnoreCase))
@@ -275,13 +439,12 @@ public sealed class DatabaseService : IDatabaseService
             .ToList();
     }
 
-    public async Task<DateTime?> GetLastAzureDevOpsPipelineFetchTimeAsync(string organization, string project)
+    public async Task<DateTime?> GetLastAzureDevOpsPipelineFetchTimeAsync(string organization, IReadOnlyCollection<string> projects)
     {
         await using var context = new AppDbContext();
-        var orgParam = organization;
-        var projParam = project;
+        var projectNames = projects.ToArray();
         var lastFetch = await context.AzureDevOpsPipelines
-            .Where(p => p.Organization == orgParam && p.Project == projParam)
+            .Where(p => p.Organization == organization && projectNames.Contains(p.Project))
             .OrderByDescending(p => p.LastFetchedAt)
             .Select(p => p.LastFetchedAt)
             .FirstOrDefaultAsync();
@@ -289,13 +452,12 @@ public sealed class DatabaseService : IDatabaseService
         return lastFetch == default ? null : lastFetch;
     }
 
-    public async Task ClearAzureDevOpsPipelinesAsync(string organization, string project)
+    public async Task ClearAzureDevOpsPipelinesAsync(string organization, IReadOnlyCollection<string> projects)
     {
         await using var context = new AppDbContext();
-        var orgParam = organization;
-        var projParam = project;
+        var projectNames = projects.ToArray();
         var pipelines = await context.AzureDevOpsPipelines
-            .Where(p => p.Organization == orgParam && p.Project == projParam)
+            .Where(p => p.Organization == organization && projectNames.Contains(p.Project))
             .ToListAsync();
 
         context.AzureDevOpsPipelines.RemoveRange(pipelines);
@@ -309,15 +471,12 @@ public sealed class DatabaseService : IDatabaseService
             return string.Empty;
         }
 
-        // Remove trailing .git suffix
         string normalized = url.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
             ? url.Substring(0, url.Length - 4)
             : url;
 
-        // Remove trailing slashes
         normalized = normalized.TrimEnd('/');
 
-        // Convert to lowercase for case-insensitive comparison
         return normalized.ToLowerInvariant();
     }
 }

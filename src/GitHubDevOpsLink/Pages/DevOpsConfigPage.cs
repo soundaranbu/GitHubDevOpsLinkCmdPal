@@ -42,7 +42,6 @@ internal sealed partial class DevOpsConfigForm : FormContent
         
         _logger.LogDebug("DevOpsConfigForm initialized");
         
-        // Load existing configuration from service
         var config = _azureDevOpsService.Configuration;
         string orgValue = config?.Organization ?? "";
         string projectValue = config?.Project ?? "";
@@ -70,7 +69,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "TextBlock",
-                             "text": "To access your Azure DevOps pipelines, you need to provide your organization name, project name, and a Personal Access Token (PAT).",
+                             "text": "To access your Azure DevOps pipelines, you need to provide your organization name, one or more project names, and a Personal Access Token (PAT).",
                              "wrap": true,
                              "spacing": "medium"
                            },
@@ -83,7 +82,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "TextBlock",
-                             "text": "1. Go to Azure DevOps ? User Settings ? Personal access tokens",
+                             "text": "1. Go to Azure DevOps > User Settings > Personal access tokens",
                              "wrap": true
                            },
                            {
@@ -114,12 +113,12 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "Input.Text",
-                             "label": "Project Name",
+                             "label": "Project Name(s) (comma-separated)",
                              "style": "text",
                              "id": "Project",
                              "isRequired": true,
-                             "errorMessage": "Project name is required",
-                             "placeholder": "your-project",
+                             "errorMessage": "At least one project name is required",
+                             "placeholder": "project1,project2",
                              "spacing": "medium",
                              "value": "{{projectValue}}"
                            },
@@ -146,7 +145,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                            },
                            {
                              "type": "TextBlock",
-                             "text": "Your configuration will be stored securely in your local application data folder.",
+                             "text": "Your configuration is stored in your local application data folder. The access token is encrypted so that only your Windows account can read it.",
                              "wrap": true,
                              "size": "small",
                              "color": "attention"
@@ -202,10 +201,10 @@ internal sealed partial class DevOpsConfigForm : FormContent
                 return CommandResult.KeepOpen();
             }
 
-            if (string.IsNullOrWhiteSpace(project))
+            if (string.IsNullOrWhiteSpace(project) || AzureDevOpsConfiguration.ParseProjects(project).Length == 0)
             {
-                _logger.LogWarning("Validation failed: Project name is empty");
-                var errorToast = new ToastStatusMessage("Project name cannot be empty");
+                _logger.LogWarning("Validation failed: No project name given");
+                var errorToast = new ToastStatusMessage("At least one project name is required");
                 errorToast.Show();
                 return CommandResult.KeepOpen();
             }
@@ -218,7 +217,6 @@ internal sealed partial class DevOpsConfigForm : FormContent
                 return CommandResult.KeepOpen();
             }
 
-            // Parse paths if provided
             string[]? paths = null;
             if (!string.IsNullOrWhiteSpace(pathsInput))
             {
@@ -228,16 +226,14 @@ internal sealed partial class DevOpsConfigForm : FormContent
 
             _logger.LogInformation("Creating configuration for Organization: {Organization}, Project: {Project}", organization, project);
 
-            // Save configuration using AzureDevOpsService
             _azureDevOpsService.SaveConfig(organization, project, token, paths);
             _logger.LogInformation("Configuration saved successfully");
 
-            // Show confirmation
             var confirmArgs = new ConfirmationArgs
             {
                 PrimaryCommand = new AnonymousCommand(() =>
                 {
-                    var successToast = new ToastStatusMessage("Azure DevOps configuration saved successfully! ?");
+                    var successToast = new ToastStatusMessage("Azure DevOps configuration saved successfully!");
                     successToast.Show();
                 })
                 {
@@ -245,7 +241,7 @@ internal sealed partial class DevOpsConfigForm : FormContent
                     Result = CommandResult.GoHome()
                 },
                 Title = "Configuration Saved",
-                Description = "Your Azure DevOps configuration has been saved securely. You can now access your pipelines."
+                Description = "Your Azure DevOps configuration has been saved; the token is encrypted for your Windows account. You can now access your pipelines."
             };
 
             return CommandResult.Confirm(confirmArgs);

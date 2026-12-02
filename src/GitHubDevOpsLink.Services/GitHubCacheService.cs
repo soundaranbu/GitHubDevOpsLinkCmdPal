@@ -11,6 +11,11 @@ public sealed class GitHubCacheService(IDatabaseService databaseService) : IGitH
         await databaseService.SaveGitHubRepositoriesAsync(repositories, userName);
     }
 
+    public async Task RemoveRepositoriesNotFetchedSinceAsync(string userName, DateTime since)
+    {
+        await databaseService.DeleteGitHubRepositoriesNotFetchedSinceAsync(userName, since);
+    }
+
     public async Task<List<GitHubRepositoryEntity>> GetCachedRepositoriesAsync(string userName)
     {
         return await databaseService.GetGitHubRepositoriesAsync(userName);
@@ -26,9 +31,24 @@ public sealed class GitHubCacheService(IDatabaseService databaseService) : IGitH
         await databaseService.ClearGitHubRepositoriesAsync(userName);
     }
 
-    public async Task SavePullRequestsAsync(IEnumerable<PullRequest> pullRequests, string userName)
+    public async Task SavePullRequestsAsync(IEnumerable<PullRequest> pullRequests, string userName, bool resetDetails = false)
     {
-        await databaseService.SaveGitHubPullRequestsAsync(pullRequests, userName);
+        await databaseService.SaveGitHubPullRequestsAsync(pullRequests, userName, resetDetails);
+    }
+
+    public async Task RemovePullRequestAsync(long pullRequestId)
+    {
+        await databaseService.DeleteGitHubPullRequestAsync(pullRequestId);
+    }
+
+    public async Task RemovePullRequestsNotFetchedSinceAsync(string userName, DateTime since)
+    {
+        await databaseService.DeleteGitHubPullRequestsNotFetchedSinceAsync(userName, since);
+    }
+
+    public async Task UpdatePullRequestDetailsAsync(IReadOnlyDictionary<long, PullRequestDetails> details)
+    {
+        await databaseService.UpdateGitHubPullRequestDetailsAsync(details);
     }
 
     public async Task<List<GitHubPullRequestEntity>> GetCachedPullRequestsAsync(string userName)

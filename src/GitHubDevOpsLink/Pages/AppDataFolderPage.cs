@@ -24,7 +24,6 @@ internal sealed partial class AppDataFolderPage : ListPage
         {
             try
             {
-                // Copy to clipboard
                 var dataPackage = new DataPackage();
                 dataPackage.SetText(folderPath);
                 Clipboard.SetContent(dataPackage);
@@ -50,13 +49,11 @@ internal sealed partial class AppDataFolderPage : ListPage
         {
             try
             {
-                // Ensure folder exists
                 if (!Directory.Exists(folderPath))
                 {
                     Directory.CreateDirectory(folderPath);
                 }
 
-                // Open folder in File Explorer
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = folderPath,
@@ -83,13 +80,11 @@ internal sealed partial class AppDataFolderPage : ListPage
     {
         var items = new List<IListItem>();
 
-        // Get paths from centralized manager
         string rootFolder = AppDataPathManager.GetRootFolderPath();
         string databasePath = AppDataPathManager.GetDatabasePath();
         string githubConfigPath = AppDataPathManager.GetGitHubConfigPath();
         string devopsConfigPath = AppDataPathManager.GetAzureDevOpsConfigPath();
         
-        // Add header
         items.Add(
             new ListItem(new NoOpCommand())
             {
@@ -111,7 +106,6 @@ internal sealed partial class AppDataFolderPage : ListPage
                 Subtitle = "Opens folder in File Explorer"
             });
 
-        // Check if database exists
         bool dbExists = File.Exists(databasePath);
         long dbSize = 0;
         if (dbExists)
@@ -133,7 +127,6 @@ internal sealed partial class AppDataFolderPage : ListPage
                     : $"? Database not created yet - {databasePath}"
             });
 
-        // Check configuration files
         bool githubConfigExists = File.Exists(githubConfigPath);
         bool devopsConfigExists = File.Exists(devopsConfigPath);
 
