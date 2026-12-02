@@ -50,8 +50,13 @@ public static class ServiceContainer
         services.AddSingleton<IGitHubCacheService, GitHubCacheService>();
         services.AddSingleton<ILocalRepositoryService, LocalRepositoryService>();
         services.AddSingleton<IRepositoryLauncher, RepositoryLauncher>();
+        services.AddSingleton<PullRequestAutoRefresh>();
+        services.AddSingleton<PullRequestNotificationWatcher>();
 
-        return services.BuildServiceProvider();
+        var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<PullRequestAutoRefresh>().Start();
+        provider.GetRequiredService<PullRequestNotificationWatcher>().Start();
+        return provider;
     }
 
     private static void ConfigureSerilog()

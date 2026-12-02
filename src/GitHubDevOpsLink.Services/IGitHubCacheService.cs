@@ -12,6 +12,7 @@ public interface IGitHubCacheService
     Task ClearCacheAsync(string userName);
     
     Task SavePullRequestsAsync(IEnumerable<PullRequest> pullRequests, string userName, bool resetDetails = false);
+    Task RemovePullRequestAsync(long pullRequestId);
     Task RemovePullRequestsNotFetchedSinceAsync(string userName, DateTime since);
     Task UpdatePullRequestDetailsAsync(IReadOnlyDictionary<long, PullRequestDetails> details);
     Task<List<GitHubPullRequestEntity>> GetCachedPullRequestsAsync(string userName);

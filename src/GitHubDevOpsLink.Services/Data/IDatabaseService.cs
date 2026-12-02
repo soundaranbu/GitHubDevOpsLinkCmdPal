@@ -15,6 +15,7 @@ public interface IDatabaseService
     Task<string?> GetRepositoryLocalPathAsync(long repositoryId);
     
     Task SaveGitHubPullRequestsAsync(IEnumerable<PullRequest> pullRequests, string owner, bool resetDetails = false);
+    Task DeleteGitHubPullRequestAsync(long pullRequestId);
     Task DeleteGitHubPullRequestsNotFetchedSinceAsync(string owner, DateTime since);
     Task UpdateGitHubPullRequestDetailsAsync(IReadOnlyDictionary<long, PullRequestDetails> details);
     Task<List<GitHubPullRequestEntity>> GetGitHubPullRequestsAsync(string owner);

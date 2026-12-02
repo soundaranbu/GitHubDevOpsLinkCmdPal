@@ -29,7 +29,8 @@ public sealed class GitHubService : IGitHubService
                 TeamNames = c.TeamNames,
                 Topics = c.Topics,
                 ReviewTopics = c.ReviewTopics,
-                WorkFolderPath = c.WorkFolderPath
+                WorkFolderPath = c.WorkFolderPath,
+                RefreshIntervalMinutes = c.RefreshIntervalMinutes
             },
             logger);
         _config = LoadConfiguration();
@@ -41,7 +42,7 @@ public sealed class GitHubService : IGitHubService
 
     private GitHubConfiguration? LoadConfiguration() => _configStore.Load();
 
-    public void SaveConfig(string token, string? organization, string[]? teamNames, string[]? topics, string[]? reviewTopics, string? workFolderPath)
+    public void SaveConfig(string token, string? organization, string[]? teamNames, string[]? topics, string[]? reviewTopics, string? workFolderPath, int? refreshIntervalMinutes)
     {
         var config = new GitHubConfiguration
         {
@@ -50,7 +51,8 @@ public sealed class GitHubService : IGitHubService
             TeamNames = teamNames,
             Topics = topics,
             ReviewTopics = reviewTopics,
-            WorkFolderPath = workFolderPath
+            WorkFolderPath = workFolderPath,
+            RefreshIntervalMinutes = refreshIntervalMinutes
         };
 
         _configStore.Save(config);
@@ -368,6 +370,28 @@ public sealed class GitHubService : IGitHubService
 
         return complete;
     }
+
+    public async Task<IReadOnlyList<PullRequestNotification>> GetPullRequestNotificationsAsync(DateTimeOffset since)
+    {
+        var notifications = await _client.Activity.Notifications.GetAllForCurrent(new NotificationsRequest { All = true, Since = since });
+
+        var result = new List<PullRequestNotification>();
+        foreach (var notification in notifications)
+        {
+            // The subject URL ends with the pull request number, for example .../repos/owner/repo/pulls/123
+            if (notification.Subject.Type == "PullRequest"
+                && int.TryParse(notification.Subject.Url?.Split('/')[^1], out int number)
+                && DateTimeOffset.TryParse(notification.UpdatedAt, System.Globalization.CultureInfo.InvariantCulture, out var updatedAt))
+            {
+                result.Add(new PullRequestNotification(notification.Repository.Owner.Login, notification.Repository.Name, number, updatedAt));
+            }
+        }
+
+        return result;
+    }
+
+    public Task<PullRequest> GetPullRequestAsync(string owner, string repository, int number) =>
+        _client.PullRequest.Get(owner, repository, number);
 
     public Task<Dictionary<long, PullRequestDetails>> GetPullRequestDetailsAsync(IEnumerable<PullRequestReference> pullRequests) =>
         _detailsClient.GetPullRequestDetailsAsync(pullRequests);

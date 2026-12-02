@@ -1,9 +1,11 @@
 using GitHubDevOpsLink.Services;
+using GitHubDevOpsLink.Services.Models;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace GitHubDevOpsLink.Pages;
@@ -45,6 +47,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
     private const string TopicsKey = "Topics";
     private const string ReviewTopicsKey = "ReviewTopics";
     private const string WorkFolderPathKey = "WorkFolderPath";
+    private const string RefreshIntervalKey = "RefreshIntervalMinutes";
 
     private const string ActionKey = "action";
     private const string SaveAction = "save";
@@ -59,6 +62,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
     private readonly Setting<string> _topics;
     private readonly Setting<string> _reviewTopics;
     private readonly Setting<string> _workFolderPath;
+    private readonly Setting<string> _refreshInterval;
     private readonly List<Setting<string>> _fields;
 
     private string? _statusMessage;
@@ -133,7 +137,16 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
             Placeholder = "C:\\Work\\Projects",
         };
 
-        _fields = [_token, _organization, _teamNames, _topics, _reviewTopics, _workFolderPath];
+        _refreshInterval = new TextSetting(
+            RefreshIntervalKey,
+            "Refresh Interval",
+            $"Refresh pull requests every N minutes (minimum {GitHubConfiguration.MinimumRefreshIntervalMinutes}, 0 to turn off, also stopping live updates from notifications, empty for {GitHubConfiguration.DefaultRefreshIntervalMinutes})",
+            existingConfig?.RefreshIntervalMinutes?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)
+        {
+            Placeholder = GitHubConfiguration.DefaultRefreshIntervalMinutes.ToString(CultureInfo.InvariantCulture),
+        };
+
+        _fields = [_token, _organization, _teamNames, _topics, _reviewTopics, _workFolderPath, _refreshInterval];
 
         RenderTemplate();
     }
@@ -217,6 +230,19 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
             return ShowStatus(false, "Token cannot be empty");
         }
 
+        int? refreshIntervalMinutes = null;
+        string? refreshIntervalInput = _refreshInterval.Value?.Trim();
+        if (!string.IsNullOrEmpty(refreshIntervalInput))
+        {
+            if (!int.TryParse(refreshIntervalInput, NumberStyles.None, CultureInfo.InvariantCulture, out int minutes)
+                || (minutes != 0 && minutes < GitHubConfiguration.MinimumRefreshIntervalMinutes))
+            {
+                return ShowStatus(false, $"Refresh interval must be 0 or at least {GitHubConfiguration.MinimumRefreshIntervalMinutes} minutes");
+            }
+
+            refreshIntervalMinutes = minutes;
+        }
+
         string[]? teamNames = null;
         if (!string.IsNullOrWhiteSpace(teamNamesInput))
         {
@@ -244,7 +270,7 @@ internal sealed partial class GitHubTokenConfigForm : FormContent
             topics?.Length ?? 0,
             string.IsNullOrWhiteSpace(workFolderPath) ? "(not set)" : workFolderPath);
 
-        _gitHubService.SaveConfig(token, organization, teamNames, topics, reviewTopics, workFolderPath);
+        _gitHubService.SaveConfig(token, organization, teamNames, topics, reviewTopics, workFolderPath, refreshIntervalMinutes);
 
         _logger.LogInformation("GitHub configuration saved successfully");
         new ToastStatusMessage("GitHub configuration saved successfully!").Show();

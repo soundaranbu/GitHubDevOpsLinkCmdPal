@@ -227,6 +227,17 @@ public sealed class DatabaseService : IDatabaseService
         return repository?.LocalPath;
     }
 
+    public async Task DeleteGitHubPullRequestAsync(long pullRequestId)
+    {
+        await using var context = new AppDbContext();
+        var existing = await context.GitHubPullRequests.FindAsync((int)pullRequestId);
+        if (existing != null)
+        {
+            context.GitHubPullRequests.Remove(existing);
+            await context.SaveChangesAsync();
+        }
+    }
+
     public async Task DeleteGitHubPullRequestsNotFetchedSinceAsync(string owner, DateTime since)
     {
         await using var context = new AppDbContext();

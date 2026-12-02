@@ -5,7 +5,7 @@ namespace GitHubDevOpsLink.Services;
 
 public interface IGitHubService
 {
-    void SaveConfig(string token, string? organization, string[]? teamNames, string[]? topics, string[]? reviewTopics, string? workFolderPath);
+    void SaveConfig(string token, string? organization, string[]? teamNames, string[]? topics, string[]? reviewTopics, string? workFolderPath, int? refreshIntervalMinutes);
     Task<bool> IsAuthenticatedAsync();
     Task<GitHubConnectionResult> ValidateConnectionAsync(string token, string? organization);
     Task<List<Repository>> GetRepositoriesAsync();
@@ -20,6 +20,12 @@ public interface IGitHubService
     Task<bool> StreamPullRequestsAsync(IReadOnlyList<(long Id, string FullName)>? repositories, Func<IReadOnlyList<PullRequest>, int, int, Task> onRepositoryFetched);
     Task<Dictionary<long, PullRequestDetails>> GetPullRequestDetailsAsync(IEnumerable<PullRequestReference> pullRequests);
     Task<string> GetCurrentUserAsync();
+
+    // Reads the notification inbox without changing it: nothing is marked as read. Read threads are included because the user
+    // may have opened them on GitHub before this ran.
+    Task<IReadOnlyList<PullRequestNotification>> GetPullRequestNotificationsAsync(DateTimeOffset since);
+
+    Task<PullRequest> GetPullRequestAsync(string owner, string repository, int number);
 
     GitHubConfiguration? Configuration { get; }
 }

@@ -36,6 +36,11 @@ public sealed class GitHubCacheService(IDatabaseService databaseService) : IGitH
         await databaseService.SaveGitHubPullRequestsAsync(pullRequests, userName, resetDetails);
     }
 
+    public async Task RemovePullRequestAsync(long pullRequestId)
+    {
+        await databaseService.DeleteGitHubPullRequestAsync(pullRequestId);
+    }
+
     public async Task RemovePullRequestsNotFetchedSinceAsync(string userName, DateTime since)
     {
         await databaseService.DeleteGitHubPullRequestsNotFetchedSinceAsync(userName, since);
